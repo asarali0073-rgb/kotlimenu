@@ -34,9 +34,9 @@ export default async function MenuPanel({ restaurantId }) {
       <section className="card p-5 lg:col-span-2">
         <h2 className="mb-3 text-lg font-semibold">Update history</h2>
         {menus.length === 0 ? <p className="text-sm text-neutral-400">Nothing yet.</p> : (
-          <ul className="divide-y divide-ink-600">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {menus.map((m) => (
-              <li key={m.id} className="flex items-center gap-4 py-3">
+              <li key={m.id} className="history-card card flex items-center gap-4 p-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`/api/media/${m.id}`} alt="" className="h-14 w-20 rounded-md bg-black object-cover" />
                 <div className="min-w-0 flex-1">

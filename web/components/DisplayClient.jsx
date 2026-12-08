@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 // Full-screen customer display. Real-time updates through Server-Sent Events,
 // with a 10-second polling fallback so it also recovers from dropped connections.
@@ -7,6 +8,7 @@ export default function DisplayClient({ id, initial }) {
   const [data, setData] = useState(initial);
   const [live, setLive] = useState(false);
   const ref = useRef(initial);
+  const reduced = useReducedMotion();
 
   const apply = useCallback((d) => { ref.current = d; setData(d); }, []);
 
@@ -52,22 +54,39 @@ export default function DisplayClient({ id, initial }) {
     return <Message title={restaurant.name} text="The menu will appear here as soon as it is uploaded." live={live} />;
   }
   return (
-    <div className="fixed inset-0 bg-black">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img key={menu.id} src={menu.url} alt={`${restaurant.name} menu`} className="menu-in h-full w-full object-contain" />
+    <div className="display-stage fixed inset-0 bg-black">
+      <AnimatePresence initial={false} mode="sync">
+        <motion.div
+          key={menu.id}
+          className="display-image-frame"
+          initial={reduced ? false : { opacity: 0, scale: 0.99 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={reduced ? undefined : { opacity: 0, scale: 1.005 }}
+          transition={reduced ? { duration: 0 } : { opacity: { duration: 0.9 }, scale: { duration: 1.2, ease: 'easeOut' } }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={menu.url} alt={`${restaurant.name} menu`} className="display-menu-image" />
+        </motion.div>
+      </AnimatePresence>
       <span aria-hidden className={`fixed bottom-2 right-2 h-2 w-2 rounded-full ${live ? 'bg-green-500/60' : 'bg-red-500/60'}`} />
     </div>
   );
 }
 
 function Message({ title, text, live }) {
+  const reduced = useReducedMotion();
   return (
-    <div className="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-ink-950 p-8 text-center">
+    <motion.div
+      className="display-message fixed inset-0 flex flex-col items-center justify-center gap-4 bg-ink-950 p-8 text-center"
+      initial={reduced ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={reduced ? { duration: 0 } : { duration: 0.65, ease: 'easeOut' }}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logo-icon.png" alt="" className="h-28 w-28" />
       <h1 className="text-4xl font-bold text-white">{title}</h1>
       <p className="max-w-xl text-lg text-neutral-400">{text}</p>
       <span aria-hidden className={`fixed bottom-2 right-2 h-2 w-2 rounded-full ${live ? 'bg-green-500/60' : 'bg-red-500/60'}`} />
-    </div>
+    </motion.div>
   );
 }

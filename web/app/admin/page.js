@@ -3,13 +3,16 @@ import { svc } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import PageHeader from '@/components/PageHeader';
 import { getSession } from '@/lib/auth';
+import CountUp from '@/components/motion/CountUp';
+import { FadeUp, StaggerList } from '@/components/motion';
+import DashboardOrbLoader from '@/components/three/DashboardOrbLoader';
 export const dynamic = 'force-dynamic';
 
 function Stat({ icon: Icon, value, label, tone }) {
   return (
     <div className="card flex flex-col items-center gap-1 p-5 text-center">
       <Icon size={30} className={tone} />
-      <div className="text-3xl font-bold">{value}</div>
+      <div className="text-3xl font-bold"><CountUp value={value} /></div>
       <div className="text-xs text-neutral-400">{label}</div>
     </div>
   );
@@ -31,18 +34,21 @@ export default async function Dashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={`Welcome back, ${session?.name || 'Admin'}. Here is your restaurant system today.`} />
+      <div className="relative pr-16">
+        <PageHeader title="Dashboard" subtitle={`Welcome back, ${session?.name || 'Admin'}. Here is your restaurant system today.`} />
+        <DashboardOrbLoader />
+      </div>
       {(!rest.ok || !summary.ok || !feed.ok) && (
         <p role="alert" className="mb-4 rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-sm text-amber-300">
           Some services are not responding: {[!rest.ok && 'restaurant-service', !summary.ok && 'menu-service', !feed.ok && 'notification-service'].filter(Boolean).join(', ')}.
         </p>
       )}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat icon={Store} value={total} label="Total restaurants" tone="text-ember-500" />
-        <Stat icon={CheckCircle2} value={active} label="Active subscriptions" tone="text-green-500" />
-        <Stat icon={XCircle} value={total - active} label="Inactive subscriptions" tone="text-red-500" />
-        <Stat icon={RefreshCw} value={summary.data?.updatesToday ?? 0} label="Menu updates today" tone="text-violet-400" />
-      </div>
+      <StaggerList className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <FadeUp staggered><Stat icon={Store} value={total} label="Total restaurants" tone="text-ember-500" /></FadeUp>
+        <FadeUp staggered><Stat icon={CheckCircle2} value={active} label="Active subscriptions" tone="text-green-500" /></FadeUp>
+        <FadeUp staggered><Stat icon={XCircle} value={total - active} label="Inactive subscriptions" tone="text-red-500" /></FadeUp>
+        <FadeUp staggered><Stat icon={RefreshCw} value={summary.data?.updatesToday ?? 0} label="Menu updates today" tone="text-violet-400" /></FadeUp>
+      </StaggerList>
       <section className="card mt-6 overflow-hidden">
         <h2 className="px-4 py-4 text-lg font-semibold">Recent activity</h2>
         <div className="overflow-x-auto">
@@ -51,7 +57,7 @@ export default async function Dashboard() {
             <tbody className="divide-y divide-ink-600">
               {activity.length === 0 && <tr><td className="td text-neutral-400" colSpan={4}>No activity yet. Add your first restaurant to get started.</td></tr>}
               {activity.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} className="table-row-enter">
                   <td className="td whitespace-nowrap">{fmtDate(a.createdAt)}</td>
                   <td className="td">{a.action}</td>
                   <td className="td">{a.restaurantName || '-'}</td>

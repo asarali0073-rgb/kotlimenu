@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { UploadCloud } from 'lucide-react';
+import { ScaleIn, FadeUp } from '@/components/motion';
 
 export default function MenuUploader({ restaurantId, hasMenu }) {
   const router = useRouter();
@@ -45,7 +46,7 @@ export default function MenuUploader({ restaurantId, hasMenu }) {
         className={`flex min-h-48 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors ${drag ? 'border-ember-500 bg-ember-600/10' : 'border-ink-600 hover:border-ember-600'}`}>
         {preview ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={preview} alt="Selected menu preview" className="max-h-56 rounded-lg object-contain" />
+          <ScaleIn><img src={preview} alt="Selected menu preview" className="max-h-56 rounded-lg object-contain" /></ScaleIn>
         ) : (
           <>
             <UploadCloud size={36} className="text-neutral-400" />
@@ -55,8 +56,8 @@ export default function MenuUploader({ restaurantId, hasMenu }) {
         )}
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}
-      {done && <p role="status" className="mt-2 text-sm text-green-400">Menu uploaded. The display screen updates by itself.</p>}
+      {error && <FadeUp><p role="alert" className="mt-2 text-sm text-red-300">{error}</p></FadeUp>}
+      {done && <FadeUp><p role="status" className="mt-2 text-sm text-green-400">Menu uploaded. The display screen updates by itself.</p></FadeUp>}
       <button onClick={upload} disabled={!file || busy} className="btn-primary mt-3 w-full">
         {busy ? 'Uploading to cloud storage…' : hasMenu ? 'Replace menu' : 'Upload menu'}
       </button>

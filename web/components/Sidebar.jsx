@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Store, UtensilsCrossed, Settings, LogOut } from 'lucide-react';
 import Brand from '@/components/Brand';
+import { motion, useReducedMotion } from 'framer-motion';
 
 const items = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -14,6 +15,7 @@ const items = [
 export default function Sidebar() {
   const path = usePathname();
   const router = useRouter();
+  const reduced = useReducedMotion();
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
@@ -27,12 +29,13 @@ export default function Sidebar() {
           const active = exact ? path === href : path.startsWith(href);
           return (
             <Link key={href} href={href}
-              className={`flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${active ? 'bg-gradient-to-r from-ember-600 to-ember-500 text-white' : 'text-neutral-300 hover:bg-ink-700'}`}>
-              <Icon size={18} /> {label}
+              className={`relative flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-ink-700/80 hover:text-white ${active ? 'text-white' : 'text-neutral-300'}`}>
+              {active && <motion.span layoutId="sidebar-active" className="absolute inset-0 rounded-lg bg-gradient-to-r from-ember-600/90 to-ember-500/80 shadow-[0_0_24px_rgba(249,115,22,0.2)]" transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 32 }} />}
+              <span className="relative z-10 flex items-center gap-3"><Icon size={18} /> {label}</span>
             </Link>
           );
         })}
-        <button onClick={logout} className="flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium text-neutral-300 hover:bg-ink-700 md:mt-2">
+        <button onClick={logout} className="flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium text-neutral-300 transition-colors hover:bg-ink-700/80 hover:text-white md:mt-2">
           <LogOut size={18} /> Logout
         </button>
       </nav>
