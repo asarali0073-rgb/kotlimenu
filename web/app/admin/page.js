@@ -1,0 +1,67 @@
+import { Store, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
+import { svc } from '@/lib/api';
+import { fmtDate } from '@/lib/format';
+import PageHeader from '@/components/PageHeader';
+import { getSession } from '@/lib/auth';
+export const dynamic = 'force-dynamic';
+
+function Stat({ icon: Icon, value, label, tone }) {
+  return (
+    <div className="card flex flex-col items-center gap-1 p-5 text-center">
+      <Icon size={30} className={tone} />
+      <div className="text-3xl font-bold">{value}</div>
+      <div className="text-xs text-neutral-400">{label}</div>
+    </div>
+  );
+}
+
+export default async function Dashboard() {
+  const session = await getSession();
+  const [rest, summary, feed] = await Promise.all([
+    svc('restaurants', '/api/restaurants'),
+    svc('menus', '/api/menus/summary'),
+    svc('notifications', '/api/notifications/activity'),
+  ]);
+  const list = rest.data || [];
+  const total = list.length;
+  const active = list.filter((r) => r.subscriptionActive).length;
+  const activity = feed.data || [];
+  const badge = { success: 'badge-green', info: 'badge-blue', warning: 'badge-amber' };
+  const label = { success: 'Success', info: 'Info', warning: 'Warning' };
+
+  return (
+    <>
+      <PageHeader title="Dashboard" subtitle={`Welcome back, ${session?.name || 'Admin'}. Here is your restaurant system today.`} />
+      {(!rest.ok || !summary.ok || !feed.ok) && (
+        <p role="alert" className="mb-4 rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-sm text-amber-300">
+          Some services are not responding: {[!rest.ok && 'restaurant-service', !summary.ok && 'menu-service', !feed.ok && 'notification-service'].filter(Boolean).join(', ')}.
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat icon={Store} value={total} label="Total restaurants" tone="text-ember-500" />
+        <Stat icon={CheckCircle2} value={active} label="Active subscriptions" tone="text-green-500" />
+        <Stat icon={XCircle} value={total - active} label="Inactive subscriptions" tone="text-red-500" />
+        <Stat icon={RefreshCw} value={summary.data?.updatesToday ?? 0} label="Menu updates today" tone="text-violet-400" />
+      </div>
+      <section className="card mt-6 overflow-hidden">
+        <h2 className="px-4 py-4 text-lg font-semibold">Recent activity</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="border-y border-ink-600 bg-ink-900/60"><tr><th className="th">Time</th><th className="th">Activity</th><th className="th">Restaurant</th><th className="th">Status</th></tr></thead>
+            <tbody className="divide-y divide-ink-600">
+              {activity.length === 0 && <tr><td className="td text-neutral-400" colSpan={4}>No activity yet. Add your first restaurant to get started.</td></tr>}
+              {activity.map((a) => (
+                <tr key={a.id}>
+                  <td className="td whitespace-nowrap">{fmtDate(a.createdAt)}</td>
+                  <td className="td">{a.action}</td>
+                  <td className="td">{a.restaurantName || '-'}</td>
+                  <td className="td"><span className={badge[a.type] || 'badge-blue'}>{label[a.type] || 'Info'}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

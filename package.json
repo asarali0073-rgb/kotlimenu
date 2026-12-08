@@ -1,0 +1,11 @@
+{
+  "name": "kotlimenu",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "setup": "npm install --prefix services && npm install --prefix web",
+    "start": "node start.js",
+    "build": "npm run build --prefix web",
+    "prod": "node start.js prod"
+  }
+}
