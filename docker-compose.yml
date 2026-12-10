@@ -1,0 +1,71 @@
+# KotliMenu: 6 containers = 4 microservices + web UI + Nginx API gateway
+# Requires DATABASE_URL in .env (PostgreSQL/RDS): containers share events through the database.
+x-service: &service
+  env_file: .env
+  restart: always
+  networks: [kotlimenu]
+
+services:
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: kotlimenu-gateway
+    restart: always
+    networks: [kotlimenu]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/proxy_params.inc:/etc/nginx/conf.d/proxy_params.inc:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      web: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+      restaurant-service: { condition: service_healthy }
+      menu-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+
+  web:
+    <<: *service
+    build: ./web
+    image: kotlimenu/web:latest
+    container_name: kotlimenu-web
+    environment:
+      RESTAURANT_SERVICE_URL: http://restaurant-service:4002
+      MENU_SERVICE_URL: http://menu-service:4003
+      NOTIFICATION_SERVICE_URL: http://notification-service:4004
+    expose: ["3000"]
+
+  auth-service:
+    <<: *service
+    build: { context: ./services, dockerfile: auth-service/Dockerfile }
+    image: kotlimenu/auth-service:latest
+    container_name: kotlimenu-auth
+    expose: ["4001"]
+
+  restaurant-service:
+    <<: *service
+    build: { context: ./services, dockerfile: restaurant-service/Dockerfile }
+    image: kotlimenu/restaurant-service:latest
+    container_name: kotlimenu-restaurant
+    expose: ["4002"]
+
+  menu-service:
+    <<: *service
+    build: { context: ./services, dockerfile: menu-service/Dockerfile }
+    image: kotlimenu/menu-service:latest
+    container_name: kotlimenu-menu
+    environment:
+      RESTAURANT_SERVICE_URL: http://restaurant-service:4002
+    expose: ["4003"]
+
+  notification-service:
+    <<: *service
+    build: { context: ./services, dockerfile: notification-service/Dockerfile }
+    image: kotlimenu/notification-service:latest
+    container_name: kotlimenu-notification
+    expose: ["4004"]
+
+networks:
+  kotlimenu:
+    driver: bridge

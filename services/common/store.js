@@ -1,0 +1,166 @@
+// Data layer. Uses PostgreSQL when DATABASE_URL is set, otherwise a simple JSON file (data/db.json).
+// Every function is async and returns the same row shapes in both modes.
+const fs = require('fs');
+const path = require('path');
+
+const DIR = process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data');
+const iso = (v) => (v instanceof Date ? v.toISOString() : v);
+const PKT = 5 * 3600 * 1000; // Pakistan time = UTC+5
+const dayStart = () => Math.floor((Date.now() + PKT) / 86400000) * 86400000 - PKT;
+
+// ============================== PostgreSQL ==============================
+function postgres() {
+  const { Pool } = require('pg');
+  const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    max: 5,
+  });
+  pool.on('error', (e) => console.error('pg pool error:', e.message));
+  const q = (sql, p) => pool.query(sql, p).then((r) => r.rows);
+  const fix = (r) => r && { ...r, created_at: iso(r.created_at), uploaded_at: iso(r.uploaded_at) };
+
+  async function tx(fn) {
+    const c = await pool.connect();
+    try { await c.query('BEGIN'); const out = await fn(c); await c.query('COMMIT'); return out; }
+    catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
+    finally { c.release(); }
+  }
+
+  return {
+    mode: 'postgresql',
+    async init() {
+      for (let i = 0; i < 20; i++) {
+        try {
+          await pool.query(`CREATE TABLE IF NOT EXISTS admins (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL DEFAULT 'Admin User', password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+          await pool.query(`CREATE TABLE IF NOT EXISTS restaurants (id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', subscription_active BOOLEAN NOT NULL DEFAULT true, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+          await pool.query('CREATE SEQUENCE IF NOT EXISTS restaurant_seq START 1');
+          await pool.query(`CREATE TABLE IF NOT EXISTS menus (id SERIAL PRIMARY KEY, restaurant_id TEXT NOT NULL, s3_key TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL DEFAULT 'image/jpeg', is_active BOOLEAN NOT NULL DEFAULT true, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+          await pool.query('CREATE INDEX IF NOT EXISTS menus_restaurant_idx ON menus (restaurant_id, is_active)');
+          await pool.query(`CREATE TABLE IF NOT EXISTS activity (id SERIAL PRIMARY KEY, event_id TEXT UNIQUE, type TEXT NOT NULL DEFAULT 'info', action TEXT NOT NULL, restaurant_id TEXT, restaurant_name TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+          console.log('PostgreSQL connected, tables ready.');
+          return;
+        } catch (e) {
+          console.log('Waiting for PostgreSQL...', e.message);
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      }
+      throw new Error('PostgreSQL not reachable. Check DATABASE_URL.');
+    },
+    // admins
+    findAdminByEmail: async (email) => (await q('SELECT * FROM admins WHERE email = $1', [email]))[0],
+    findAdminById: async (id) => (await q('SELECT * FROM admins WHERE id = $1', [id]))[0],
+    setAdminPassword: (id, hash) => q('UPDATE admins SET password_hash = $1 WHERE id = $2', [hash, id]),
+    async ensureAdmin(email, hash) {
+      if (!(await q('SELECT 1 FROM admins WHERE email = $1', [email])).length) {
+        await q('INSERT INTO admins (email, password_hash) VALUES ($1, $2)', [email, hash]);
+        return true;
+      }
+      return false;
+    },
+    // restaurants
+    listRestaurants: async () => (await q('SELECT * FROM restaurants ORDER BY id')).map(fix),
+    createRestaurant: async (name, contact, active) => fix((await q(
+      `INSERT INTO restaurants (id, name, contact, subscription_active) VALUES ('REST' || lpad(nextval('restaurant_seq')::text, 3, '0'), $1, $2, $3) RETURNING *`,
+      [name, contact, active]))[0]),
+    getRestaurant: async (id) => fix((await q('SELECT * FROM restaurants WHERE id = $1', [id]))[0]),
+    updateRestaurant: async (id, name, contact) => fix((await q('UPDATE restaurants SET name = $1, contact = $2 WHERE id = $3 RETURNING *', [name, contact, id]))[0]),
+    setSubscription: async (id, active) => fix((await q('UPDATE restaurants SET subscription_active = $1 WHERE id = $2 RETURNING *', [active, id]))[0]),
+    deleteRestaurant: async (id) => fix((await q('DELETE FROM restaurants WHERE id = $1 RETURNING *', [id]))[0]),
+    // menus
+    async menuSummary() {
+      const active = await q('SELECT DISTINCT restaurant_id FROM menus WHERE is_active');
+      const today = await q('SELECT count(*)::int AS n FROM menus WHERE uploaded_at >= $1', [new Date(dayStart())]);
+      return { activeRestaurantIds: active.map((r) => r.restaurant_id), updatesToday: today[0].n };
+    },
+    listMenus: async (rid) => (await q('SELECT * FROM menus WHERE restaurant_id = $1 ORDER BY uploaded_at DESC, id DESC', [rid])).map(fix),
+    addMenu: (rid, key, name, type) => tx(async (c) => {
+      await c.query('UPDATE menus SET is_active = false WHERE restaurant_id = $1 AND is_active', [rid]);
+      return fix((await c.query('INSERT INTO menus (restaurant_id, s3_key, original_name, content_type, is_active) VALUES ($1,$2,$3,$4,true) RETURNING *', [rid, key, name, type])).rows[0]);
+    }),
+    restoreMenu: (rid, menuId) => tx(async (c) => {
+      const f = await c.query('SELECT id FROM menus WHERE id = $1 AND restaurant_id = $2', [menuId, rid]);
+      if (!f.rows[0]) return false;
+      await c.query('UPDATE menus SET is_active = false WHERE restaurant_id = $1 AND is_active', [rid]);
+      await c.query('UPDATE menus SET is_active = true, uploaded_at = now() WHERE id = $1', [menuId]);
+      return true;
+    }),
+    activeMenu: async (rid) => fix((await q('SELECT * FROM menus WHERE restaurant_id = $1 AND is_active ORDER BY uploaded_at DESC, id DESC LIMIT 1', [rid]))[0]),
+    getMenu: async (id) => fix((await q('SELECT * FROM menus WHERE id = $1', [id]))[0]),
+    deleteMenusOf: async (rid) => (await q('DELETE FROM menus WHERE restaurant_id = $1 RETURNING *', [rid])).map(fix),
+    // activity
+    addActivity: (ev) => q('INSERT INTO activity (event_id, type, action, restaurant_id, restaurant_name) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (event_id) DO NOTHING',
+      [ev.id, ev.type || 'info', ev.action, ev.restaurantId || null, ev.restaurantName || null]),
+    listActivity: async () => (await q('SELECT * FROM activity ORDER BY created_at DESC, id DESC LIMIT 10')).map(fix),
+  };
+}
+
+// ============================== JSON file ==============================
+function jsonFile() {
+  const FILE = path.join(DIR, 'db.json');
+  const empty = () => ({ admins: [], restaurants: [], menus: [], activity: [], seq: { admins: 0, restaurants: 0, menus: 0, activity: 0 } });
+  let db = empty();
+  try {
+    fs.mkdirSync(DIR, { recursive: true });
+    if (fs.existsSync(FILE)) db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
+  } catch (e) { console.error('Could not read data/db.json, starting empty:', e.message); }
+  const save = () => { const t = FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(db, null, 2)); fs.renameSync(t, FILE); };
+  const next = (t) => (db.seq[t] = (db.seq[t] || 0) + 1);
+  const byNewest = (a, b) => b.uploaded_at.localeCompare(a.uploaded_at) || b.id - a.id;
+
+  return {
+    mode: 'json file',
+    async init() { console.log('Using JSON file database:', FILE); },
+    findAdminByEmail: async (email) => db.admins.find((a) => a.email === email),
+    findAdminById: async (id) => db.admins.find((a) => a.id === id),
+    async setAdminPassword(id, hash) { db.admins.find((a) => a.id === id).password_hash = hash; save(); },
+    async ensureAdmin(email, hash) {
+      if (db.admins.find((a) => a.email === email)) return false;
+      db.admins.push({ id: next('admins'), email, name: 'Admin User', password_hash: hash, created_at: new Date().toISOString() });
+      save(); return true;
+    },
+    listRestaurants: async () => [...db.restaurants].sort((a, b) => a.id.localeCompare(b.id)),
+    async createRestaurant(name, contact, active) {
+      const r = { id: 'REST' + String(next('restaurants')).padStart(3, '0'), name, contact, subscription_active: active, created_at: new Date().toISOString() };
+      db.restaurants.push(r); save(); return r;
+    },
+    getRestaurant: async (id) => db.restaurants.find((x) => x.id === id),
+    async updateRestaurant(id, name, contact) { const r = db.restaurants.find((x) => x.id === id); if (!r) return undefined; r.name = name; r.contact = contact; save(); return r; },
+    async setSubscription(id, active) { const r = db.restaurants.find((x) => x.id === id); if (!r) return undefined; r.subscription_active = active; save(); return r; },
+    async deleteRestaurant(id) { const i = db.restaurants.findIndex((x) => x.id === id); if (i < 0) return undefined; const [r] = db.restaurants.splice(i, 1); save(); return r; },
+    async menuSummary() {
+      return {
+        activeRestaurantIds: [...new Set(db.menus.filter((m) => m.is_active).map((m) => m.restaurant_id))],
+        updatesToday: db.menus.filter((m) => new Date(m.uploaded_at).getTime() >= dayStart()).length,
+      };
+    },
+    listMenus: async (rid) => db.menus.filter((m) => m.restaurant_id === rid).sort(byNewest),
+    async addMenu(rid, key, name, type) {
+      db.menus.forEach((m) => { if (m.restaurant_id === rid) m.is_active = false; });
+      const m = { id: next('menus'), restaurant_id: rid, s3_key: key, original_name: name, content_type: type, is_active: true, uploaded_at: new Date().toISOString() };
+      db.menus.push(m); save(); return m;
+    },
+    async restoreMenu(rid, menuId) {
+      const t = db.menus.find((m) => m.id === menuId && m.restaurant_id === rid);
+      if (!t) return false;
+      db.menus.forEach((m) => { if (m.restaurant_id === rid) m.is_active = false; });
+      t.is_active = true; t.uploaded_at = new Date().toISOString(); save(); return true;
+    },
+    activeMenu: async (rid) => db.menus.filter((m) => m.restaurant_id === rid && m.is_active).sort(byNewest)[0],
+    getMenu: async (id) => db.menus.find((m) => m.id === id),
+    async deleteMenusOf(rid) { const gone = db.menus.filter((m) => m.restaurant_id === rid); db.menus = db.menus.filter((m) => m.restaurant_id !== rid); save(); return gone; },
+    async addActivity(ev) {
+      if (db.activity.some((a) => a.event_id === ev.id)) return;
+      db.activity.push({ id: next('activity'), event_id: ev.id, type: ev.type || 'info', action: ev.action, restaurant_id: ev.restaurantId || null, restaurant_name: ev.restaurantName || null, created_at: new Date().toISOString() });
+      if (db.activity.length > 200) db.activity.splice(0, db.activity.length - 200);
+      save();
+    },
+    listActivity: async () => [...db.activity].sort((a, b) => b.id - a.id).slice(0, 10),
+  };
+}
+
+const store = process.env.DATABASE_URL ? postgres() : jsonFile();
+store.DIR = DIR;
+let ready;
+store.ready = () => (ready = ready || store.init());
+module.exports = store;

@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { db, save, nextId } = require('../common/db');
+const store = require('../common/store');
 const { createApp, listen } = require('../common/server');
 const { COOKIE, secret, requireAdmin } = require('../common/auth');
 
@@ -22,7 +22,7 @@ app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
 
-  const admin = db.admins.find((a) => a.email === String(email).toLowerCase().trim());
+  const admin = await store.findAdminByEmail(String(email).toLowerCase().trim());
   const ok = admin && (await bcrypt.compare(String(password), admin.password_hash));
   if (!ok) return res.status(401).json({ error: 'Email or password is incorrect.' });
 
@@ -43,22 +43,18 @@ app.get('/api/auth/me', requireAdmin, (req, res) => {
 app.post('/api/auth/password', requireAdmin, async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!newPassword || String(newPassword).length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
-  const admin = db.admins.find((a) => a.id === Number(req.admin.sub));
+  const admin = await store.findAdminById(Number(req.admin.sub));
   if (!admin || !(await bcrypt.compare(String(currentPassword || ''), admin.password_hash))) {
     return res.status(400).json({ error: 'Current password is incorrect.' });
   }
-  admin.password_hash = await bcrypt.hash(String(newPassword), 12);
-  save();
+  await store.setAdminPassword(admin.id, await bcrypt.hash(String(newPassword), 12));
   res.json({ ok: true });
 });
 
 (async () => {
+  await store.ready();
   // First admin comes from ADMIN_EMAIL / ADMIN_PASSWORD (only created if missing)
   const email = (process.env.ADMIN_EMAIL || 'admin@kotlimenu.com').toLowerCase();
-  if (!db.admins.find((a) => a.email === email)) {
-    db.admins.push({ id: nextId('admins'), email, name: 'Admin User', password_hash: await bcrypt.hash(process.env.ADMIN_PASSWORD || 'ChangeThisPassword123', 12), created_at: new Date().toISOString() });
-    save();
-    console.log('Admin created:', email);
-  }
+  if (await store.ensureAdmin(email, await bcrypt.hash(process.env.ADMIN_PASSWORD || 'ChangeThisPassword123', 12))) console.log('Admin created:', email);
   listen(app, NAME, 4001);
-})();
+})().catch((e) => { console.error(e.message); process.exit(1); });
