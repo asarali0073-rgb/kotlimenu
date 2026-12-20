@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export default async function RestaurantsPage() {
   const [rest, summary] = await Promise.all([svc('restaurants', '/api/restaurants'), svc('menus', '/api/menus/summary')]);
   const withMenu = new Set(summary.data?.activeRestaurantIds || []);
-  const rows = (rest.data || []).map((r) => ({ id: r.id, name: r.name, contact: r.contact, subscriptionActive: r.subscriptionActive, hasMenu: withMenu.has(r.id) }));
+  const rows = (rest.data || []).map((r) => ({ id: r.id, name: r.name, contact: r.contact, category: r.category, listed: r.listed, subscriptionActive: r.subscriptionActive, hasMenu: withMenu.has(r.id) }));
   return (
     <>
       <PageHeader title="Restaurants" subtitle="Manage all registered restaurants.">

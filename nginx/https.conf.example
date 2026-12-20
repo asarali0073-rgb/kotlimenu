@@ -2,6 +2,7 @@
 # Then set COOKIE_SECURE="true" in .env and run: docker compose up -d --build
 # Replace YOUR_DOMAIN everywhere in this file.
 limit_req_zone $binary_remote_addr zone=login:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=public:10m rate=60r/m;
 
 server {
     listen 80;
@@ -45,6 +46,18 @@ server {
     }
     location /api/notifications/ {
         proxy_pass http://notification-service:4004;
+        include /etc/nginx/conf.d/proxy_params.inc;
+    }
+
+    # ---- public, read-only directory API (no auth; rate limited ~60 r/min per IP) ----
+    location /api/public/restaurants {
+        limit_req zone=public burst=30 nodelay;
+        proxy_pass http://restaurant-service:4002;
+        include /etc/nginx/conf.d/proxy_params.inc;
+    }
+    location /api/public/menus {
+        limit_req zone=public burst=30 nodelay;
+        proxy_pass http://menu-service:4003;
         include /etc/nginx/conf.d/proxy_params.inc;
     }
 

@@ -5,6 +5,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-body', display: 'swa
 const outfit = Outfit({ subsets: ['latin'], variable: '--font-heading', display: 'swap' });
 
 export const metadata = {
+  metadataBase: new URL(process.env.SITE_URL || 'http://localhost:3000'),
   title: 'KotliMenu',
   description: 'Cloud-based digital menu management for restaurants',
   icons: { icon: '/favicon.png' },

@@ -28,6 +28,13 @@ app.get('/api/menus/summary', requireAdmin, wrap(async (_req, res) => {
   res.json(await store.menuSummary());
 }));
 
+// Public, read-only: which restaurants have an active menu and when it was last updated.
+app.get('/api/public/menus/active', wrap(async (_req, res) => {
+  const rows = await store.listActiveMenus();
+  res.set('Cache-Control', 'public, max-age=30');
+  res.json(rows.map((m) => ({ restaurantId: m.restaurant_id, menuId: m.id, uploadedAt: m.uploaded_at })));
+}));
+
 // Menu history
 app.get('/api/restaurants/:id/menu', requireAdmin, wrap(async (req, res) => {
   res.json((await store.listMenus(req.params.id)).map(mapMenu));

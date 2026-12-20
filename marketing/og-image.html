@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!--
+  KotliMenu OG / social share card — exactly 1200 x 630.
+  • Screenshot the card at 1200x630 and save as og.png / og.jpg.
+    Easiest: open in Chrome → DevTools → device toolbar → set 1200x630 → capture screenshot.
+    Or use the browser preview's screenshot and crop to the card.
+  • Use it as the OG image for the site (set in web/app, or served at SITE_URL).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>KotliMenu · OG image</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Castoro:ital@0;1&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#110E09; --ink:#F6EEDC; --ink-soft:rgba(246,238,220,.86);
+    --ink-faint:rgba(246,238,220,.55); --mus:#E3B23C; --dark:#17130F;
+    --serif:'Castoro',Georgia,serif; --sans:'Jost',system-ui,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#2a2622;display:flex;align-items:center;justify-content:center;min-height:100vh}
+  .card{
+    width:1200px;height:630px;position:relative;overflow:hidden;color:var(--ink);
+    font-family:var(--serif);
+    background:
+      radial-gradient(120% 120% at 100% 0%, rgba(227,178,60,.16), transparent 55%),
+      radial-gradient(90% 90% at -10% 110%, rgba(227,178,60,.08), transparent 55%),
+      var(--bg);
+    padding:76px 84px;display:flex;flex-direction:column;justify-content:space-between;
+  }
+  .top{display:flex;align-items:center;gap:16px}
+  .wordmark{font-family:var(--serif);font-size:40px;letter-spacing:.04em;display:inline-flex;position:relative}
+  .wordmark .l{position:relative}
+  .flame{position:absolute;left:.06em;top:-.42em;width:.36em;height:.46em}
+  .badge{margin-left:auto;font-family:var(--sans);font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--mus);font-size:16px;border:1px solid rgba(227,178,60,.5);padding:8px 16px;border-radius:999px}
+  h1{font-family:var(--serif);font-weight:400;font-size:84px;line-height:1.02;letter-spacing:-.015em;max-width:15ch}
+  .sub{font-family:var(--serif);color:var(--ink-soft);font-size:28px;line-height:1.45;margin-top:22px;max-width:28ch}
+  .bottom{display:flex;align-items:flex-end;justify-content:space-between}
+  .url{font-family:var(--sans);font-weight:600;letter-spacing:.14em;color:var(--mus);font-size:24px}
+  .tag{font-family:var(--sans);font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint);font-size:15px}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="wordmark" aria-label="KotliMenu">
+        <span class="l">K</span>
+        <span class="l">O<svg class="flame" viewBox="0 0 24 30" fill="#E3B23C"><path d="M12 0c2 5-3 7-3 12 0 2 1 3 2 3 2 0 3-2 2-5 3 2 5 5 5 9 0 6-5 10-11 10S-1 24 3 18c1 3 3 4 4 3-2-3-1-8 5-21z"/></svg></span>
+        <span class="l">T</span><span class="l">L</span><span class="l">I</span><span class="l">M</span>
+        <span class="l">E<svg class="flame" viewBox="0 0 24 30" fill="#E3B23C"><path d="M12 0c2 5-3 7-3 12 0 2 1 3 2 3 2 0 3-2 2-5 3 2 5 5 5 9 0 6-5 10-11 10S-1 24 3 18c1 3 3 4 4 3-2-3-1-8 5-21z"/></svg></span>
+        <span class="l">N</span><span class="l">U</span>
+      </div>
+      <span class="badge">Live menus</span>
+    </div>
+
+    <div>
+      <h1>Every table in Kotli, one tap away.</h1>
+      <p class="sub">Every restaurant &amp; cafe in Kotli, with their menus — updated live by the owners.</p>
+    </div>
+
+    <div class="bottom">
+      <span class="url">kotlimenu.com</span>
+      <span class="tag">Made in Kotli</span>
+    </div>
+  </div>
+</body>
+</html>

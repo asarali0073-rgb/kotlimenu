@@ -6,6 +6,8 @@ import { Search, Pencil, Trash2 } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { FadeUp } from '@/components/motion';
 
+const CATEGORY_LABELS = { restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Fast food', bakery: 'Bakery', other: 'Other' };
+
 export default function RestaurantsTable({ restaurants }) {
   const router = useRouter();
   const [q, setQ] = useState('');
@@ -30,14 +32,18 @@ export default function RestaurantsTable({ restaurants }) {
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="border-y border-ink-600 bg-ink-900/60">
-            <tr><th className="th">ID</th><th className="th">Name</th><th className="th">Contact</th><th className="th">Menu</th><th className="th">Subscription</th><th className="th">Actions</th></tr>
+            <tr><th className="th">ID</th><th className="th">Name</th><th className="th">Category</th><th className="th">Contact</th><th className="th">Menu</th><th className="th">Subscription</th><th className="th">Actions</th></tr>
           </thead>
           <tbody className="divide-y divide-ink-600">
-            {list.length === 0 && <tr><td colSpan={6} className="td text-neutral-400">{restaurants.length ? 'No restaurant matches your search.' : 'No restaurants yet. Use “Add restaurant” to create the first one.'}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={7} className="td text-neutral-400">{restaurants.length ? 'No restaurant matches your search.' : 'No restaurants yet. Use “Add restaurant” to create the first one.'}</td></tr>}
             {list.map((r) => (
               <motion.tr key={r.id} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={reduced ? { duration: 0 } : { duration: 0.25 }} className="transition-colors hover:bg-white/[0.025]">
                 <td className="td font-mono text-xs">{r.id}</td>
-                <td className="td font-medium"><Link href={`/admin/restaurants/${r.id}`} className="hover:text-ember-400">{r.name}</Link></td>
+                <td className="td font-medium">
+                  <Link href={`/admin/restaurants/${r.id}`} className="hover:text-ember-400">{r.name}</Link>
+                  {r.listed === false && <span className="badge-amber ml-2" title="Hidden from the public site">Hidden</span>}
+                </td>
+                <td className="td"><span className="badge-blue">{CATEGORY_LABELS[r.category] || 'Restaurant'}</span></td>
                 <td className="td">{r.contact || '-'}</td>
                 <td className="td"><span className={r.hasMenu ? 'badge-green' : 'badge-amber'}>{r.hasMenu ? 'Active' : 'No menu'}</span></td>
                 <td className="td"><span className={r.subscriptionActive ? 'badge-green' : 'badge-red'}>{r.subscriptionActive ? 'Active' : 'Inactive'}</span></td>

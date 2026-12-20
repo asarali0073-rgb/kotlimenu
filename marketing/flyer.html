@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!--
+  KotliMenu in-store flyer (A4 portrait, print-ready).
+  • Open in a browser → Ctrl/Cmd+P → "Save as PDF" (background graphics ON) to print.
+  • Or screenshot for a digital poster.
+  • CHANGE THE URL in one place: the SITE constant in the <script> at the bottom.
+    The QR code is generated from it live (needs internet when you open the file).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KotliMenu · Flyer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Castoro:ital@0;1&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#110E09; --ink:#F6EEDC; --ink-soft:rgba(246,238,220,.86);
+    --ink-faint:rgba(246,238,220,.55); --mus:#E3B23C; --dark:#17130F;
+    --serif:'Castoro',Georgia,serif; --sans:'Jost',system-ui,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#2a2622}
+  .page{
+    width:210mm;height:297mm;margin:0 auto;position:relative;overflow:hidden;
+    background:
+      radial-gradient(130% 80% at 50% -10%, rgba(227,178,60,.14), transparent 60%),
+      var(--bg);
+    color:var(--ink);font-family:var(--serif);
+    display:flex;flex-direction:column;align-items:center;
+    padding:26mm 18mm 20mm;
+  }
+  /* wordmark */
+  .wordmark{font-family:var(--serif);font-size:34px;letter-spacing:.04em;display:inline-flex;color:var(--ink);position:relative}
+  .wordmark .l{position:relative}
+  .flame{position:absolute;left:.06em;top:-.42em;width:.36em;height:.46em}
+  .eyebrow{margin-top:30mm;font-family:var(--sans);font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--mus);font-size:12px;text-align:center}
+  h1{font-family:var(--serif);font-weight:400;font-size:52px;line-height:1.04;letter-spacing:-.01em;text-align:center;margin-top:14px}
+  .sub{font-family:var(--serif);color:var(--ink-soft);font-size:18px;line-height:1.5;text-align:center;max-width:150mm;margin-top:14px}
+  /* QR card */
+  .qr-card{margin-top:auto;margin-bottom:auto;background:var(--ink);border-radius:22px;padding:22px;display:flex;flex-direction:column;align-items:center;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+  .qr-card img{width:62mm;height:62mm;display:block;border-radius:8px}
+  .qr-card .scan{font-family:var(--sans);font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--dark);font-size:13px}
+  .url{font-family:var(--sans);font-weight:600;letter-spacing:.14em;text-transform:lowercase;color:var(--mus);font-size:20px;margin-top:6px}
+  /* owner strip */
+  .owner{margin-top:14px;font-family:var(--sans);color:var(--ink-faint);font-size:13px;letter-spacing:.04em;text-align:center}
+  .owner b{color:var(--ink-soft);font-weight:600}
+  .footer{margin-top:16mm;font-family:var(--sans);font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint);font-size:11px}
+  .rule{width:46px;height:2px;background:var(--mus);border-radius:2px;margin:18px 0}
+
+  @page{size:A4;margin:0}
+  @media print{
+    html,body{background:#fff}
+    .page{box-shadow:none}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <!-- wordmark with flames on O (index 1) and E (index 6) -->
+    <div class="wordmark" aria-label="KotliMenu">
+      <span class="l">K</span>
+      <span class="l">O<svg class="flame" viewBox="0 0 24 30" fill="#E3B23C"><path d="M12 0c2 5-3 7-3 12 0 2 1 3 2 3 2 0 3-2 2-5 3 2 5 5 5 9 0 6-5 10-11 10S-1 24 3 18c1 3 3 4 4 3-2-3-1-8 5-21z"/></svg></span>
+      <span class="l">T</span><span class="l">L</span><span class="l">I</span><span class="l">M</span>
+      <span class="l">E<svg class="flame" viewBox="0 0 24 30" fill="#E3B23C"><path d="M12 0c2 5-3 7-3 12 0 2 1 3 2 3 2 0 3-2 2-5 3 2 5 5 5 9 0 6-5 10-11 10S-1 24 3 18c1 3 3 4 4 3-2-3-1-8 5-21z"/></svg></span>
+      <span class="l">N</span><span class="l">U</span>
+    </div>
+
+    <p class="eyebrow">Live menus · Every restaurant &amp; cafe</p>
+    <h1>Find us on<br>KotliMenu.</h1>
+    <p class="sub">Every restaurant and cafe in Kotli, with their current menus — live, free, and on any phone.</p>
+
+    <div class="qr-card">
+      <img id="qr" alt="Scan the QR code to open KotliMenu" />
+      <span class="scan">Scan to explore</span>
+    </div>
+
+    <div>
+      <div class="url" id="urlText">kotlimenu.com</div>
+      <div class="rule" style="margin:14px auto 0"></div>
+    </div>
+
+    <p class="owner">Own a restaurant or cafe in Kotli? <b>Get listed free.</b></p>
+    <p class="footer">Made in Kotli</p>
+  </div>
+
+<script>
+  // ⬇⬇ CHANGE THIS to your real site URL ⬇⬇
+  const SITE = 'https://kotlimenu.com';
+
+  document.getElementById('urlText').textContent = SITE.replace(/^https?:\/\//,'').replace(/\/$/,'');
+  const qr = document.getElementById('qr');
+  // QR via free API (no key). Dark modules on transparent/white for best scanning.
+  qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=640x640&margin=8&qzone=1&color=17130F&bgcolor=F6EEDC&data=' + encodeURIComponent(SITE);
+</script>
+</body>
+</html>

@@ -29,7 +29,7 @@ export default async function RestaurantDetails({ params }) {
       </div>
       <MenuPanel restaurantId={r.id} />
       <h2 className="mb-3 mt-8 text-lg font-semibold">Edit details</h2>
-      <RestaurantForm mode="edit" restaurant={{ id: r.id, name: r.name, contact: r.contact }} />
+      <RestaurantForm mode="edit" restaurant={{ id: r.id, name: r.name, contact: r.contact, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, listed: r.listed, subscriptionActive: r.subscriptionActive }} />
     </>
   );
 }

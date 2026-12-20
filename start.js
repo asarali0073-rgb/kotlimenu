@@ -32,7 +32,26 @@ if (prod && !fs.existsSync(path.join(__dirname, 'web', '.next', 'BUILD_ID'))) {
 // no shell here: node's path can contain spaces (C:\Program Files\nodejs\node.exe)
 const backend = spawn(process.execPath, ['start-all.js'], { ...opts('services'), shell: false });
 const web = spawn(npm, ['run', prod ? 'start' : 'dev'], opts('web'));
-const stop = () => { backend.kill(); web.kill(); process.exit(); };
+
+// Kill the whole child process TREE. On Windows, child.kill() only kills the direct child
+// (e.g. npm), leaving its grandchildren (next, the microservices) alive and holding the
+// ports — so Ctrl+C would otherwise leave zombies behind. taskkill /T kills the tree.
+function killTree(child) {
+  if (!child || child.pid == null || child.killed) return;
+  if (isWin) {
+    try { spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' }); } catch {}
+  } else {
+    try { child.kill('SIGTERM'); } catch {}
+  }
+}
+let stopping = false;
+const stop = () => {
+  if (stopping) return; // one child exiting kills the other, which re-fires 'exit'
+  stopping = true;
+  killTree(backend);
+  killTree(web);
+  process.exit();
+};
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 backend.on('exit', stop);
