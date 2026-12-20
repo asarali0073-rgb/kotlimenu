@@ -45,6 +45,11 @@ function postgres() {
           await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS restaurant_id TEXT`);
           await pool.query(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS offer TEXT NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS trial_until TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`);
+          await pool.query("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS items JSONB NOT NULL DEFAULT '[]'");
+          await pool.query(`CREATE TABLE IF NOT EXISTS shop_orders (
+            id TEXT PRIMARY KEY, restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+            details JSONB NOT NULL, status TEXT NOT NULL DEFAULT 'New', created_at TIMESTAMPTZ DEFAULT now())`);
+          await pool.query('CREATE INDEX IF NOT EXISTS shop_orders_recent ON shop_orders(restaurant_id,created_at DESC)');
           await pool.query(`CREATE TABLE IF NOT EXISTS payments (restaurant_id TEXT NOT NULL, reference TEXT PRIMARY KEY, details JSONB NOT NULL)`);
           await pool.query('CREATE SEQUENCE IF NOT EXISTS restaurant_seq START 1');
           await pool.query(`CREATE TABLE IF NOT EXISTS menus (id SERIAL PRIMARY KEY, restaurant_id TEXT NOT NULL, s3_key TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL DEFAULT 'image/jpeg', is_active BOOLEAN NOT NULL DEFAULT true, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
@@ -87,6 +92,19 @@ function postgres() {
       await c.query('UPDATE restaurants SET expires_at=$2,subscription_active=true WHERE id=$1',[id,entry.endsAt]);
       return entry;
     }),
+    saveItems: async (id,items,previous) => (await q(
+      'UPDATE restaurants SET items=$2 WHERE id=$1 AND items=$3 RETURNING id',
+      [id,JSON.stringify(items),JSON.stringify(previous)]))[0],
+    placeOrder: (id,build) => tx(async c=>{
+      const {rows:[shop]}=await c.query('SELECT * FROM restaurants WHERE id=$1 FOR UPDATE',[id]);
+      const order=build(shop);
+      await c.query('INSERT INTO shop_orders(id,restaurant_id,details) VALUES ($1,$2,$3)',[order.id,id,order]);
+      return order;
+    }),
+    orders: async id => (await q('SELECT details,status FROM shop_orders WHERE restaurant_id=$1 ORDER BY created_at DESC LIMIT 100',[id]))
+      .map(o=>({...o.details,status:o.status})),
+    setOrder: async (id,oid,status,previous) => (await q(
+      'UPDATE shop_orders SET status=$3 WHERE restaurant_id=$1 AND id=$2 AND status=$4 RETURNING id',[id,oid,status,previous]))[0],
     payments: async id => (await q("SELECT details FROM payments WHERE restaurant_id=$1 ORDER BY details->>'paidAt' DESC",[id])).map(x=>x.details),
     deleteMenu: async (id,mid) => (await q('DELETE FROM menus WHERE restaurant_id=$1 AND id=$2 RETURNING *',[id,mid]))[0],
     // restaurants
@@ -139,7 +157,7 @@ function postgres() {
 // ============================== JSON file ==============================
 function jsonFile() {
   const FILE = path.join(DIR, 'db.json');
-  const empty = () => ({ payments: [], admins: [], restaurants: [], menus: [], activity: [], seq: { admins: 0, restaurants: 0, menus: 0, activity: 0 } });
+  const empty = () => ({ orders: [], payments: [], admins: [], restaurants: [], menus: [], activity: [], seq: { admins: 0, restaurants: 0, menus: 0, activity: 0 } });
   let db = empty();
   try {
     fs.mkdirSync(DIR, { recursive: true });
@@ -151,6 +169,27 @@ function jsonFile() {
 
   return {
     mode: 'json file',
+    async saveItems(id,items,previous) {
+      const shop=db.restaurants.find(r=>r.id===id);
+      if(!shop || JSON.stringify(shop.items||[])!==JSON.stringify(previous)) return;
+      shop.items=items;
+      save();
+      return shop;
+    },
+    async placeOrder(id,build) {
+      const order=build(db.restaurants.find(r=>r.id===id));
+      db.orders.unshift({restaurantId:id,...order});
+      save();
+      return order;
+    },
+    orders: async id=>db.orders.filter(o=>o.restaurantId===id).slice(0,100),
+    async setOrder(id,oid,status,previous) {
+      const order=db.orders.find(o=>o.restaurantId===id && o.id===oid && o.status===previous);
+      if(!order) return;
+      order.status=status;
+      save();
+      return order;
+    },
     async init() { console.log('Using JSON file database:', FILE); },
     findAdminByEmail: async (email) => db.admins.find((a) => a.email === email),
     findAdminById: async (id) => db.admins.find((a) => a.id === id),
@@ -200,7 +239,7 @@ function jsonFile() {
       save(); return r;
     },
     async setSubscription(id, active) { const r = db.restaurants.find((x) => x.id === id); if (!r) return undefined; r.subscription_active = active; save(); return r; },
-    async deleteRestaurant(id) { const i = db.restaurants.findIndex((x) => x.id === id); if (i < 0) return undefined; const [r] = db.restaurants.splice(i, 1); save(); return r; },
+    async deleteRestaurant(id) { const i = db.restaurants.findIndex((x) => x.id === id); if (i < 0) return undefined; const [r] = db.restaurants.splice(i, 1); db.orders=db.orders.filter(o=>o.restaurantId!==id); save(); return r; },
     // public directory (subscription active AND listed only; existing records with no `listed` count as listed)
     listPublicRestaurants: async () => db.restaurants.filter((r) => active(r) && r.listed !== false).sort((a, b) => a.id.localeCompare(b.id)),
     getPublicRestaurant: async (id) => db.restaurants.find((r) => r.id === id && active(r) && r.listed !== false),

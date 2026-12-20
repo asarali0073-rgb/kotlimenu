@@ -1,3 +1,4 @@
+import ShopManager from '@/components/ShopManager';
 import Billing from '@/components/Billing';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -29,6 +30,7 @@ export default async function RestaurantDetails({ params }) {
         <CopyLink path={`/display/${r.id}`} />
         <p className="mt-2 text-xs text-neutral-400">Open this link on the restaurant’s TV, tablet or computer.</p>
       </div>
+      <ShopManager shop={r}/>
       <MenuPanel restaurantId={r.id} />
       <h2 className="mb-3 mt-8 text-lg font-semibold">Edit details</h2>
       <RestaurantForm mode="edit" restaurant={{ id: r.id, name: r.name, contact: r.contact, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, offer:r.offer, listed: r.listed, subscriptionActive: r.subscriptionActive }} />

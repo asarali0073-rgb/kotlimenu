@@ -9,6 +9,9 @@ module.exports = {
   poweredByHeader: false,
   compress: false, // required so Server-Sent Events are not buffered
   experimental: { proxyTimeout: 3600000 },
+  async headers() {
+    return [{source:'/hero/:asset*',headers:[{key:'Cache-Control',value:'public, max-age=86400'}]}];
+  },
   async rewrites() {
     return [
       { source: '/api/health/auth', destination: `${AUTH}/health` },

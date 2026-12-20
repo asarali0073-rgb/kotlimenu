@@ -4,6 +4,7 @@ import { ArrowLeft, MapPin, Clock } from 'lucide-react';
 import SiteHeader from '@/components/site/SiteHeader';
 import SiteFooter from '@/components/site/SiteFooter';
 import RestaurantActions from '@/components/site/RestaurantActions';
+import ShopCart from '@/components/site/ShopCart';
 import Order from '@/components/site/Order';
 import MenuViewer from '@/components/site/MenuViewer';
 import { getPublicRestaurant } from '@/lib/public';
@@ -62,16 +63,17 @@ export default async function RestaurantPage({ params }) {
 
         <hr className="site-divider my-8" />
 
+        {!!r.items?.length && <ShopCart shop={r}/>}
         <section>
-          <h2 className="site-eyebrow mb-4">The menu</h2>
+          {(r.menu || !r.items?.length) && <h2 className="site-eyebrow mb-4">The menu</h2>}
           {r.menu ? (
             <MenuViewer menuId={r.menu.menuId} uploadedAt={r.menu.uploadedAt} name={r.name} />
-          ) : (
+          ) : r.items?.length ? null : (
             <div className="rcard items-start">
               <p className="site-p">{r.name} hasn’t published a menu yet. Please check back soon.</p>
             </div>
           )}
-          <Order name={r.name} contact={r.contact} offer={r.offer}/>
+          {(!r.items?.length || r.offer || r.menu) && <Order name={r.name} contact={r.contact} offer={r.offer} separate={!!r.items?.length}/>}
         </section>
       </main>
       <SiteFooter />

@@ -55,7 +55,44 @@ test('isolated owners, live menus, trial expiry and renewal',async t=>{
   await request(4002,route+'/subscription',403,a,{active:true},'PATCH');
   await request(4002,route,200,a,{...profile,offer:'Tea for two'},'PATCH');
   assert.equal((await request(4002,'public/'+route,200)).offer,'Tea for two');
+  const catalog={version:'[]',items:[
+    {name:'Chai',price:120,available:true},
+    {name:'Bun',price:70,available:true},
+    {name:'Sold out',price:140,available:false},
+  ]};
+  await request(4002,route+'/items',403,b,catalog,'PUT');
+  const dishes=await request(4002,route+'/items',200,a,catalog,'PUT');
+  await request(4002,route+'/items',409,a,catalog,'PUT');
+  const publicShop=await request(4002,'public/'+route,200);
+  assert.equal(publicShop.items.length,2);
+  assert.equal(publicShop.orders,undefined);
+  const checkout='public/'+route+'/orders';
+  const cart={payment:'Cash on delivery',lines:dishes.slice(0,2).map(i=>({...i,quantity:2})),total:1};
+  await request(4002,checkout,409,'',{lines:[{...dishes[0],price:1,quantity:1}]});
+  await request(4002,checkout,409,'',{lines:[{...dishes[2],quantity:1}]});
+  const order=await request(4002,checkout,201,'',cart);
+  assert.equal(order.total,380);
+  assert.equal(order.payment,'Cash on delivery');
+  await request(4002,checkout,400,'',{...cart,payment:'paid'});
+  assert.equal((await request(4002,route,200,a)).orders[0].id,order.id);
+  assert.equal((await request(4002,'restaurants/REST002',200,b)).orders.length,0);
+  assert.equal((await request(4002,'restaurants',200,admin)).length,2);
+  const accept={previous:'New',status:'Accepted'};
+  const pathOrder=route+'/orders/'+order.id;
+  await request(4002,pathOrder,403,b,accept,'PATCH');
+  await request(4002,'restaurants/REST002/orders/'+order.id,409,b,accept,'PATCH');
+  await request(4002,pathOrder,200,a,accept,'PATCH');
+  assert.equal((await request(4002,route,200,admin)).orders[0].status,'Accepted');
+  await request(4002,route+'/items',200,a,{version:JSON.stringify(dishes),items:[dishes[0]]},'PUT');
   const upload=()=>{const f=new FormData();f.append('file',new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')],{type:'image/png'}),'menu.png');return f;};
+  const photo=route+'/menu/photos/'+dishes[0].id;
+  const image='media/items/REST001/'+dishes[0].id;
+  await request(4003,photo,403,b,upload());
+  await request(4003,photo,200,a,upload());
+  await request(4003,image,200);
+  await request(4003,photo,403,b,undefined,'DELETE');
+  await request(4003,photo,200,a,undefined,'DELETE');
+  await request(4003,image,404);
   await request(4003,route+'/menu',403,b,upload());
   await request(4003,route+'/menu',201,a,upload());
   await request(4003,route+'/menu',201,a,upload());
@@ -81,6 +118,7 @@ test('isolated owners, live menus, trial expiry and renewal',async t=>{
   assert.equal((await display()).restaurant.expired,true);
   await request(4003,'media/1',404);
   await request(4002,'public/'+route,404);
+  await request(4002,checkout,404,'',cart);
   await request(4002,route+'/subscription',409,admin,{active:true},'PATCH');
   await request(4002,route+'/payments',201,admin,{...pay,reference:'receipt-2'});
   assert.equal((await display()).menu.id,1);

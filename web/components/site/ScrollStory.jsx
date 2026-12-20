@@ -1,6 +1,7 @@
 'use client';
 import './story.css';
 import { useEffect, useRef, useState } from 'react';
+import { preload } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -49,6 +50,7 @@ const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 export default function ScrollStory({ whatsapp }) {
+  preload(START_STILL, { as: 'image', fetchPriority: 'high' });
   const rootRef = useRef(null);
 
   const [reduced, setReduced] = useState(false);
@@ -73,53 +75,22 @@ export default function ScrollStory({ whatsapp }) {
     let mobile = window.innerWidth <= 820;
     let destroyed = false;
 
-    // ---- decode state ----
-    const clips = { A: { frames: [], done: false }, B: { frames: [], done: false }, C: { frames: [], done: false } };
-    const bmp = new Map(); // "clip:i" -> ImageBitmap (LRU, 60)
-    const abort = new AbortController();
-    let dirty = true, lastImage = null;
-    // Each local pack contains 25 fps JPEGs prefixed by a 4-byte big-endian size.
-    // Decode only the small window around the playhead, even on plain HTTP.
-    async function loadClip(key) {
-      const res = await fetch('/hero/' + key + '.bin', { signal: abort.signal });
-      if (!res.ok) throw new Error('Missing hero clip ' + key);
-      const data = await res.arrayBuffer();
-      if (destroyed) return;
-      const view = new DataView(data);
-      const frames = clips[key].frames;
-      for (let pos = 0; pos < data.byteLength;) {
-        const size = view.getUint32(pos);
-        pos += 4;
-        frames.push(new Blob([new Uint8Array(data, pos, size)], { type: 'image/jpeg' }));
-        pos += size;
-      }
-      dirty = true;
-      if (key === 'A' && !introDone) introStart = performance.now();
-    }
-    const still = new Image(); still.crossOrigin = 'anonymous'; let stillReady = false;
-
-    function cacheBitmap(key, i, b) {
-      const k = key + ':' + i;
-      if (bmp.has(k)) { bmp.delete(k); bmp.set(k, b); return; }
-      bmp.set(k, b);
-      if (bmp.size > (mobile ? 22 : 48)) { const first = bmp.keys().next().value; const old = bmp.get(first); bmp.delete(first); if (old !== lastImage) old.close(); }
-    }
-    function ensure(key, i) {
-      if (i < 0) return;
-      const blob = clips[key].frames[i];
-      if (!blob) return;
-      const k = key + ':' + i;
-      if (bmp.has(k) || blob.__pending) return;
-      blob.__pending = true;
-      createImageBitmap(blob).then((b) => { if (!destroyed) { cacheBitmap(key, i, b); dirty = true; } else b.close(); blob.__pending = false; }).catch(() => { blob.__pending = false; });
-    }
-    function nearestReady(key, i) {
-      for (let j = i; j >= 0; j--) { const b = bmp.get(key + ':' + j); if (b) return b; }
-      return null;
-    }
-    function prefetch(key, i, dir) {
-      const from = dir >= 0 ? i - 3 : i - 8, to = dir >= 0 ? i + 8 : i + 3;
-      for (let j = from; j <= to; j++) ensure(key, j);
+    // Native streaming for the intro. Short keyframe intervals keep scroll seeks cheap.
+    const clips = {};
+    const still = new Image();
+    let stillReady = false, dirty = true, introDone = rm;
+    function loadClip(key) {
+      if (clips[key]) return clips[key];
+      const video = document.createElement('video');
+      clips[key] = video;
+      video.playsInline = true;
+      video.muted = true;
+      video.preload = 'auto';
+      video.onloadeddata = video.onseeked = video.oncanplay = () => { dirty = true; };
+      video.onended = () => { dirty = true; introDone = true; };
+      video.src = '/hero/' + (key === 'A' ? 'intro' : key) + '-v1.mp4';
+      if (key === 'A' && !introDone) video.play().catch(() => { introDone = true; dirty = true; });
+      return video;
     }
 
     // ---- sizing ----
@@ -129,7 +100,7 @@ export default function ScrollStory({ whatsapp }) {
       root.style.setProperty('--u', u + 'px');
       storyEl.style.height = (mobile ? 6.2 : 7) * H + 'px';
       dpr = Math.min(2, window.devicePixelRatio || 1);
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      delete cv.dataset.painted; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       root.classList.toggle('is-mobile', mobile);
       layout();
@@ -161,25 +132,18 @@ export default function ScrollStory({ whatsapp }) {
     }
 
     // ---- scroll progress ----
-    let scrollY = 0, dir = 1, lastFrameIndex = 0;
+    let scrollY = 0;
     const progress = () => clamp01(scrollY / divisor());
 
     // ---- film placement + draw ----
     function clipAt(s) {
       // returns { key, t } time in seconds within the clip (or intro)
-      if (s <= 0) return { key: 'A', t: introT() };
+      if (s <= 0) return { key: 'A', t: 4.2 };
       if (s < 0.30) return { key: 'B', t: lerp(0, 2.0, s / 0.30) };
       if (s < 0.40) return { key: 'B', t: lerp(2.0, 4.2, easeOutCubic(seg(s, 0.30, 0.40))) };
       if (s < 0.55) return { key: 'B', t: 4.2 };
       if (s < 0.75) return { key: 'C', t: lerp(0, 3.3, seg(s, 0.55, 0.75)) };
       return { key: 'C', t: 3.3 };
-    }
-
-    let introStart = 0, introDone = rm;
-    function introT() {
-      if (introDone || !introStart) return introDone ? 4.24 : 0;
-      const t = (performance.now() - introStart) / 1000;
-      return Math.min(t, 4.24);
     }
 
     function framePlacement(s) {
@@ -203,8 +167,8 @@ export default function ScrollStory({ whatsapp }) {
       ctx.drawImage(img, x, y, fw, fh);
       // top stretch: pull the frame's top 2 source rows up into the gap above it (sauce bottle / pour run off the page top)
       if (y > 0) {
-        const srcH = Math.max(1, Math.round(img.height * (2 / 900)));
-        ctx.drawImage(img, 0, 0, img.width, srcH, x, 0, fw, y);
+        const srcH = Math.max(1, Math.round((img.videoHeight || img.height) * (2 / 900)));
+        ctx.drawImage(img, 0, 0, img.videoWidth || img.width, srcH, x, 0, fw, y);
       }
     }
 
@@ -228,22 +192,21 @@ export default function ScrollStory({ whatsapp }) {
 
     function draw() {
       const s = progress();
+      const { key, t } = clipAt(s);
+      if (s > 0 && !introDone) { introDone = true; clips.A?.pause(); }
+      const video = rm && key === 'A' ? null : loadClip(key);
+      if (s > .25) loadClip('C');
+      if (s > .35 && !plate.getAttribute('src')) plate.src = PLATE;
+      updateUI(s);
+      const ready = video && video.readyState >= 2 && !video.seeking;
+      if (!ready && !stillReady) return;
+      // Keep the previous canvas visible until a seek completes.
+      if (!ready && cv.dataset.painted && key !== 'A') return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#110E09';
       ctx.fillRect(0, 0, W, H);
-
-      // plate opacity
       stageEl.style.backgroundImage = 'none';
       plate.style.opacity = String(smoothstep(seg(s, 0.765, 0.845)));
-
-      const { key, t } = clipAt(s);
-      const frame = Math.min(105, t * 25);
-      const fi = Math.floor(frame);
-      const previous = key === 'B' ? 'A' : 'B';
-      const dissolve = key !== 'A' && t < .5;
-      if (dissolve) ensure(previous,105);
-      dir = fi >= lastFrameIndex ? 1 : -1; lastFrameIndex = fi;
-      prefetch(key, fi, dir);
 
       const place = framePlacement(s);
 
@@ -266,8 +229,8 @@ export default function ScrollStory({ whatsapp }) {
         masking = true;
       }
 
-      const img = bmp.get(key + ':' + fi) || nearestReady(key, fi) || lastImage || (stillReady ? still : null);
-      if (img) lastImage = img;
+      const img = ready ? video : still;
+      cv.dataset.painted = '1';
       if (img) {
         if (masking) {
           ctx.save();
@@ -286,16 +249,13 @@ export default function ScrollStory({ whatsapp }) {
           ctx.restore();
         } else {
           drawFrameImg(img, x, y, fw, fh);
-          const next = bmp.get(key + ':' + (fi+1));
-          const seam = dissolve && bmp.get(previous + ':105');
-          if (next) { ctx.globalAlpha = frame-fi; drawFrameImg(next,x,y,fw,fh); }
-          if (seam) { ctx.globalAlpha = 1-smoothstep(t/.5); drawFrameImg(seam,x,y,fw,fh); }
-          ctx.globalAlpha = 1;
           feather(x, y, fw, fh);
         }
       }
 
-      updateUI(s);
+      if (ready && (key !== 'A' || introDone) && Math.abs(video.currentTime-t) > .021) {
+        video.currentTime = Math.round(t*25)/25;
+      }
     }
 
     function plateRect() {
@@ -356,11 +316,9 @@ export default function ScrollStory({ whatsapp }) {
       if (lenis) lenis.raf(now);
       const oldY = scrollY;
       scrollY = window.scrollY || 0;
-      if (!introDone && scrollY / divisor() > 0) introDone = true;
-      if (dirty || oldY !== scrollY || (introStart && !introDone)) {
+      if (dirty || oldY !== scrollY || !introDone) {
         dirty = false;
         draw();
-        if (introT() >= 4.24) introDone = true;
       }
       raf = requestAnimationFrame(loop);
     }
@@ -379,13 +337,15 @@ export default function ScrollStory({ whatsapp }) {
     // ---- boot ----
     resize();
     plate.onload = () => { dirty = true; };
-    plate.src = PLATE;
+
     still.onload = () => { stillReady = true; dirty = true; };
     still.onerror = () => {};
+    still.fetchPriority = 'high';
     still.src = START_STILL;
+    reveal();
 
     const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
-    fontsReady.then(() => { if (!destroyed) { resize(); reveal(); } });
+    fontsReady.then(() => { if (!destroyed) { resize(); } });
 
     // Lenis smooth scroll (npm, lenis@1.1.13: call lenis.raf(now) ourselves)
     if (!rm) {
@@ -395,13 +355,6 @@ export default function ScrollStory({ whatsapp }) {
       }).catch(() => {});
     }
 
-    async function boot() {
-      for (const key of ['A','B','C']) {
-        try { await loadClip(key); }
-        catch { if (destroyed) return; }
-      }
-    }
-    boot();
     raf = requestAnimationFrame(loop);
     window.addEventListener('resize', resize);
 
@@ -409,11 +362,12 @@ export default function ScrollStory({ whatsapp }) {
       destroyed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
-      abort.abort();
+      for (const video of Object.values(clips)) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
       try { lenis && lenis.destroy && lenis.destroy(); } catch {}
-      for (const b of bmp.values()) { try { b.close && b.close(); } catch {} }
-      bmp.clear();
-
     }
     return cleanup;
 

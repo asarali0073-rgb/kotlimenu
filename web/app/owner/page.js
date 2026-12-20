@@ -1,3 +1,4 @@
+import ShopManager from '@/components/ShopManager';
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
 import {getSession} from '@/lib/auth';
@@ -24,7 +25,8 @@ export default async function Owner(){
     </header>
     <Billing restaurant={r}/>
     <div className="card mb-6 p-5"><h2 className="mb-2 font-semibold">TV display link</h2><CopyLink path={'/display/'+r.id}/></div>
-    <MenuPanel restaurantId={r.id}/>
+    <ShopManager shop={r}/>
+      <MenuPanel restaurantId={r.id}/>
     <div className="mt-8 grid items-start gap-6 md:grid-cols-2">
       <section><h2 className="mb-3 text-xl font-semibold">Business details & offers</h2><RestaurantForm mode="edit" restaurant={r}/></section>
       <section className="card p-5"><h2 className="mb-4 text-xl font-semibold">Change password</h2><PasswordForm/></section>

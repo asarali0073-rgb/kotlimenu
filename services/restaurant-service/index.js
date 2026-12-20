@@ -15,14 +15,14 @@ const category = (v) => (CATEGORIES.includes(v) ? v : 'restaurant');
 const map = (r) => ({
   id: r.id, name: r.name, contact: r.contact,
   subscriptionActive: entitled(r), expired: expired(r), expiresAt:r.expires_at || null,
-  trialUntil:r.trial_until || null, offer:r.offer || '',
+  items:r.items||[], trialUntil:r.trial_until || null, offer:r.offer || '',
   category: r.category || 'restaurant',
   area: r.area || '', address: r.address || '', description: r.description || '', hours: r.hours || '',
   listed: r.listed !== false,
   createdAt: r.created_at,
 });
 // Read-only shape for the public site (no subscription/listed flags leaked).
-const publicMap = (r) => ({ id: r.id, name: r.name, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, contact: r.contact, offer:r.offer });
+const publicMap = (r) => ({ id: r.id, name: r.name, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, contact: r.contact, offer:r.offer, items:(r.items||[]).filter(i=>i.available) });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Parse + validate the public-directory fields from a request body.
@@ -35,6 +35,8 @@ const fields = (body) => ({
   hours: clean(body.hours, 120),
   listed: body.listed !== false,
 });
+
+require('./marketplace')(app,store,wrap);
 
 app.get('/api/restaurants', requireAdmin, wrap(async (_req, res) => {
   res.json((await store.listRestaurants()).map(map));
@@ -58,7 +60,7 @@ app.get('/api/public/restaurants', wrap(async (req, res) => {
   const term = String(req.query.q || '').toLowerCase().trim();
   let list = (await store.listPublicRestaurants()).map(map);
   if (type && CATEGORIES.includes(String(type))) list = list.filter((r) => r.category === type);
-  if (term) list = list.filter((r) => `${r.name} ${r.area} ${r.description}`.toLowerCase().includes(term));
+  if (term) list = list.filter((r) => `${r.name} ${r.area} ${r.description} ${r.offer} ${r.items.filter(i=>i.available).map(i=>i.name).join(' ')}`.toLowerCase().includes(term));
   res.set('Cache-Control', 'no-store');
   res.json(list.map(publicMap));
 }));
@@ -73,7 +75,7 @@ app.get('/api/public/restaurants/:id', wrap(async (req, res) => {
 app.get('/api/restaurants/:id', requireManager, wrap(async (req, res) => {
   const row = await store.getRestaurant(req.params.id);
   if (!row) return res.status(404).json({ error: 'Restaurant not found.' });
-  res.json({...map(row),payments:await store.payments(row.id)});
+  res.json({...map(row),orders:await store.orders(row.id),payments:await store.payments(row.id)});
 }));
 
 app.post('/api/restaurants/:id/payments',requireAdmin,wrap(async(req,res)=>{

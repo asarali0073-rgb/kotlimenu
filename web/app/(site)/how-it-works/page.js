@@ -16,13 +16,13 @@ export const metadata = {
 const DINER_STEPS = [
   ['01', 'Find a place', 'Browse every restaurant and cafe in Kotli, or search by name, area or dish.'],
   ['02', 'Open the menu', 'Each place shows its current menu as a clear, zoomable image — right on your phone.'],
-  ['03', 'Order on WhatsApp', 'Choose an offer or enter your items and quantities. Review your message in WhatsApp and tap Send.'],
+  ['03', 'Order on WhatsApp', 'Add dishes to a shop’s cart and place your request. Send the order number on WhatsApp to confirm with the shop.'],
 ];
 
 const OWNER_STEPS = [
   ['01', 'Get listed', 'Register your restaurant or cafe with your WhatsApp number. Your first two months are free.'],
-  ['02', 'Upload your menu', 'Add a photo of your menu from a simple admin panel — change it whenever you like.'],
-  ['03', 'Stay current', 'The moment you update it, the new menu shows here and on your in-store display screens.'],
+  ['02', 'Upload your menu', 'Add dishes, prices and deals from your dashboard. You can also upload a menu photo.'],
+  ['03', 'Stay current', 'Check incoming requests against WhatsApp messages, accept orders and mark them ready.'],
 ];
 
 const FAQS = [

@@ -36,7 +36,7 @@ export default async function Dashboard() {
   return (
     <>
       <div className="relative pr-16">
-        <PageHeader title="Dashboard" subtitle={`Welcome back, ${session?.name || 'Admin'}. Here is your restaurant system today.`} />
+        <PageHeader title="Super admin dashboard" subtitle={`Welcome back, ${session?.name || 'Admin'}. Manage all restaurants and cafes across Kotli.`} />
         <DashboardOrbLoader />
         <RefreshStatus/>
         {list.filter(r=>r.expired).map(r=><a key={r.id} role="alert" href={'/admin/restaurants/'+r.id} className="mb-3 block rounded-xl bg-red-950 p-4 text-red-200">Subscription Ended · {r.name} · Record renewal →</a>)}

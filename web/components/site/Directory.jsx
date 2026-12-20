@@ -41,13 +41,14 @@ function Card({ r }) {
     <div className="rcard">
       <span className="site-badge">{CATEGORY_SINGULAR[r.category] || 'Restaurant'}</span>
       <h3 className="site-h text-xl">{r.name}</h3>
+      {!!r.items?.length && <ul className="divide-y divide-white/10 text-sm">{r.items.slice(0,3).map(i=><li className="flex justify-between gap-3 py-2" key={i.id}><span className="truncate">{i.name}</span><span className="shrink-0 text-amber-300">Rs {i.price}</span></li>)}</ul>}
       {r.offer && <p className="whitespace-pre-line break-words rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">{r.offer}</p>}
       {r.area && <p className="text-sm" style={{ color: 'var(--ink-faint)', fontFamily: 'var(--font-jost)' }}>{r.area}</p>}
       {r.description && <p className="site-p text-sm line-clamp-2">{r.description}</p>}
       <p className="mt-1 text-xs" style={{ color: updated ? 'var(--mus)' : 'var(--ink-faint)', fontFamily: 'var(--font-jost)', letterSpacing: '0.04em' }}>
-        {updated ? `Menu updated ${updated}` : 'Menu coming soon'}
+        {r.items?.length ? r.items.length+' available' : updated ? `Menu updated ${updated}` : 'Menu coming soon'}
       </p>
-      <Link href={`/restaurants/${r.id}`} className="site-btn mt-2 self-start text-xs" style={{ padding: '0.6rem 1.1rem' }}>{r.offer ? 'Menu & offers' : 'View menu'}</Link>
+      <Link href={`/restaurants/${r.id}`} className="site-btn mt-2 self-start text-xs" style={{ padding: '0.6rem 1.1rem' }}>{r.items?.length ? 'Shop now' : r.offer ? 'Menu & offers' : 'View menu'}</Link>
     </div>
   );
 }
@@ -113,7 +114,7 @@ export default function Directory({ initial = [], initialError = false, initialT
   const shown = useMemo(() => {
     const term = debounced.toLowerCase().trim();
     let out = base.filter((r) => (!chipsVisible || type === 'all' || r.category === type));
-    if (term) out = out.filter((r) => `${r.name} ${r.area || ''} ${r.description || ''} ${r.offer || ''}`.toLowerCase().includes(term));
+    if (term) out = out.filter((r) => `${r.name} ${r.area || ''} ${r.description || ''} ${r.offer || ''} ${(r.items||[]).map(i=>i.name).join(' ')}`.toLowerCase().includes(term));
     out = [...out];
     if (sort === 'recent') {
       out.sort((a, b) => (b.menu?.uploadedAt || '').localeCompare(a.menu?.uploadedAt || '') || a.name.localeCompare(b.name));
