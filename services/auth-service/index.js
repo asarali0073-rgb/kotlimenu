@@ -26,6 +26,11 @@ app.post('/api/auth/login', async (req, res) => {
   const ok = admin && (await bcrypt.compare(String(password), admin.password_hash));
   if (!ok) return res.status(401).json({ error: 'Email or password is incorrect.' });
 
+  // The stored account determines its permissions. A portal can only restrict login.
+  const portal = req.body.portal ?? 'owner';
+  if (portal !== (admin.restaurant_id ? 'owner' : 'admin'))
+    return res.status(403).json({error:'This account cannot sign in here. Use the correct login page.'});
+
   if (admin.restaurant_id && !await store.getRestaurant(admin.restaurant_id))
     return res.status(403).json({error:'Restaurant no longer available.'});
   signIn(res,admin);

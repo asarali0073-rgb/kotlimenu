@@ -18,7 +18,7 @@ export default function Sidebar() {
   const reduced = useReducedMotion();
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
+    router.push('/super-admin/login');
     router.refresh();
   }
   return (

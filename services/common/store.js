@@ -108,7 +108,7 @@ function postgres() {
     payments: async id => (await q("SELECT details FROM payments WHERE restaurant_id=$1 ORDER BY details->>'paidAt' DESC",[id])).map(x=>x.details),
     deleteMenu: async (id,mid) => (await q('DELETE FROM menus WHERE restaurant_id=$1 AND id=$2 RETURNING *',[id,mid]))[0],
     // restaurants
-    listRestaurants: async () => (await q('SELECT * FROM restaurants ORDER BY id')).map(fix),
+    listRestaurants: async () => (await q('SELECT r.*, EXISTS(SELECT 1 FROM admins a WHERE a.restaurant_id=r.id) AS has_owner FROM restaurants r ORDER BY r.id')).map(fix),
     createRestaurant: async (d) => fix((await q(
       `INSERT INTO restaurants (id, name, contact, subscription_active, category, area, address, description, hours, listed, offer, trial_until, expires_at)
        VALUES ('REST' || to_char(nextval('restaurant_seq'),'FM999999999999999000'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) RETURNING *`,
@@ -199,7 +199,10 @@ function jsonFile() {
       db.admins.push({ id: next('admins'), email, name: 'Admin User', password_hash: hash, created_at: new Date().toISOString() });
       save(); return true;
     },
-    listRestaurants: async () => [...db.restaurants].sort((a, b) => a.id.localeCompare(b.id)),
+    listRestaurants: async () => {
+      const owners=new Set(db.admins.map(a=>a.restaurant_id));
+      return db.restaurants.map(r=>({...r,has_owner:owners.has(r.id)})).sort((a,b)=>a.id.localeCompare(b.id));
+    },
     async register(d) {
       if (db.admins.some(a=>a.email===d.email)) throw Object.assign(new Error('Duplicate email'),{code:'23505'});
       const end = addMonths(new Date().toISOString(),2);

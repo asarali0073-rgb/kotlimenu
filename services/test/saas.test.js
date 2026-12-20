@@ -45,7 +45,11 @@ test('isolated owners, live menus, trial expiry and renewal',async t=>{
   const a=await request(4001,'auth/register',201,'',profile);
   await request(4001,'auth/register',409,'',profile);
   const b=await request(4001,'auth/register',201,'',{...profile,category:'restaurant',email:'other@example.test',contact:'03111234567'});
-  const admin=await request(4001,'auth/login',200,'',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD});
+  const credentials={email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD};
+  await request(4001,'auth/login',403,'',{...profile,portal:'admin'});
+  await request(4001,'auth/login',403,'',{...credentials,portal:'owner'});
+  await request(4001,'auth/login',200,'',{...profile,portal:'owner'});
+  const admin=await request(4001,'auth/login',200,'',{...credentials,portal:'admin'});
   const route='restaurants/REST001';
   const r=await request(4002,route,200,a);
   assert.equal(r.contact,'+923001234567');
@@ -76,7 +80,9 @@ test('isolated owners, live menus, trial expiry and renewal',async t=>{
   await request(4002,checkout,400,'',{...cart,payment:'paid'});
   assert.equal((await request(4002,route,200,a)).orders[0].id,order.id);
   assert.equal((await request(4002,'restaurants/REST002',200,b)).orders.length,0);
-  assert.equal((await request(4002,'restaurants',200,admin)).length,2);
+  const registered=await request(4002,'restaurants',200,admin);
+  assert.equal(registered.length,2);
+  assert.equal(registered.filter(s=>s.hasOwner).length,2);
   const accept={previous:'New',status:'Accepted'};
   const pathOrder=route+'/orders/'+order.id;
   await request(4002,pathOrder,403,b,accept,'PATCH');

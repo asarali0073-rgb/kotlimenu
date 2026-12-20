@@ -404,6 +404,10 @@ export default function ScrollStory({ whatsapp }) {
         <button className="search" aria-label="Search" onClick={toExplore(true)}>
           <svg viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10.5" cy="10.5" r="7" /><line x1="16" y1="16" x2="22" y2="22" /></svg>
         </button>
+        <div className="owner-actions" role="group" aria-label="Restaurant and cafe owners">
+          <Link href="/login">Login</Link>
+          <Link className="register" href="/register">Register</Link>
+        </div>
       </nav>
 
       {menuOpen && (

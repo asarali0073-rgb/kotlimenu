@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Store, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 import { svc } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
@@ -28,6 +29,10 @@ export default async function Dashboard() {
   ]);
   const list = rest.data || [];
   const total = list.length;
+  const registrations = list.filter(r=>r.hasOwner);
+  const cafes = registrations.filter(r=>r.category==='cafe').length;
+  const restaurants = registrations.filter(r=>r.category==='restaurant').length;
+  const other = registrations.length-cafes-restaurants;
   const active = list.filter((r) => r.subscriptionActive).length;
   const activity = feed.data || [];
   const badge = { success: 'badge-green', info: 'badge-blue', warning: 'badge-amber' };
@@ -46,8 +51,17 @@ export default async function Dashboard() {
           Some services are not responding: {[!rest.ok && 'restaurant-service', !summary.ok && 'menu-service', !feed.ok && 'notification-service'].filter(Boolean).join(', ')}.
         </p>
       )}
+      {rest.ok && <section className="card mb-5 flex flex-wrap items-center gap-x-10 gap-y-4 p-5" aria-label="Owner registrations">
+        <div className="mr-auto">
+          <h2 className="text-lg font-semibold">Registered businesses</h2>
+          <p className="text-sm text-neutral-400">Businesses with an owner account</p>
+        </div>
+        {[[registrations.length,'Total'],[restaurants,'Restaurants'],[cafes,'Cafes'],...(other?[[other,'Other']]:[])].map(([count,label])=>
+          <div key={label}><strong className="block text-2xl text-amber-300">{count}</strong><span className="text-sm text-neutral-300">{label}</span></div>)}
+        <Link href="/admin/restaurants" className="btn-ghost">View all businesses →</Link>
+      </section>}
       <StaggerList className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <FadeUp staggered><Stat icon={Store} value={total} label="Total restaurants" tone="text-ember-500" /></FadeUp>
+        <FadeUp staggered><Stat icon={Store} value={total} label="All businesses" tone="text-ember-500" /></FadeUp>
         <FadeUp staggered><Stat icon={CheckCircle2} value={active} label="Active subscriptions" tone="text-green-500" /></FadeUp>
         <FadeUp staggered><Stat icon={XCircle} value={total - active} label="Inactive subscriptions" tone="text-red-500" /></FadeUp>
         <FadeUp staggered><Stat icon={RefreshCw} value={summary.data?.updatesToday ?? 0} label="Menu updates today" tone="text-violet-400" /></FadeUp>

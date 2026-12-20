@@ -7,7 +7,7 @@ import { NextResponse } from 'next/server';
 export function middleware(req) {
   if (req.cookies.get('kotlimenu_session')?.value) return NextResponse.next();
   const url = req.nextUrl.clone();
-  url.pathname = '/login';
+  url.pathname = '/super-admin/login';
   return NextResponse.redirect(url);
 }
 
