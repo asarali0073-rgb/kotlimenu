@@ -78,6 +78,13 @@ export default function ScrollStory({ whatsapp }) {
     // Native streaming for the intro. Short keyframe intervals keep scroll seeks cheap.
     const clips = {};
     const still = new Image();
+    const layers = new Image();
+    const warmScroll = () => {
+      if (destroyed || rm) return;
+      if (!layers.getAttribute('src')) layers.src = '/hero/layers-v1.jpg';
+      if (!navigator.connection?.saveData) loadClip('B');
+    };
+    layers.onload = () => { dirty = true; };
     let stillReady = false, dirty = true, introDone = rm;
     function loadClip(key) {
       if (clips[key]) return clips[key];
@@ -87,6 +94,7 @@ export default function ScrollStory({ whatsapp }) {
       video.muted = true;
       video.preload = 'auto';
       video.onloadeddata = video.onseeked = video.oncanplay = () => { dirty = true; };
+      if (key === 'A') video.onplaying = warmScroll;
       video.onended = () => { dirty = true; introDone = true; };
       video.src = '/hero/' + (key === 'A' ? 'intro' : key) + '-v1.mp4';
       if (key === 'A' && !introDone) video.play().catch(() => { introDone = true; dirty = true; });
@@ -195,13 +203,15 @@ export default function ScrollStory({ whatsapp }) {
       const { key, t } = clipAt(s);
       if (s > 0 && !introDone) { introDone = true; clips.A?.pause(); }
       const video = rm && key === 'A' ? null : loadClip(key);
-      if (s > .25) loadClip('C');
-      if (s > .35 && !plate.getAttribute('src')) plate.src = PLATE;
+      if (key === 'B' && !layers.getAttribute('src')) layers.src = '/hero/layers-v1.jpg';
+      if (s > .46) loadClip('C');
+      if (s > .60 && !plate.getAttribute('src')) plate.src = PLATE;
       updateUI(s);
       const ready = video && video.readyState >= 2 && !video.seeking;
-      if (!ready && !stillReady) return;
-      // Keep the previous canvas visible until a seek completes.
-      if (!ready && cv.dataset.painted && key !== 'A') return;
+      const showLayers = key === 'B' && t >= 4.18 && layers.naturalWidth > 0;
+      // Use the exact final frame at the labels, even before video seeks finish.
+      if (!showLayers && !ready && !stillReady) return;
+      if (!showLayers && !ready && cv.dataset.painted === key && key !== 'A') return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#110E09';
       ctx.fillRect(0, 0, W, H);
@@ -229,8 +239,8 @@ export default function ScrollStory({ whatsapp }) {
         masking = true;
       }
 
-      const img = ready ? video : still;
-      cv.dataset.painted = '1';
+      const img = showLayers ? layers : ready ? video : still;
+      cv.dataset.painted = key;
       if (img) {
         if (masking) {
           ctx.save();
@@ -253,7 +263,7 @@ export default function ScrollStory({ whatsapp }) {
         }
       }
 
-      if (ready && (key !== 'A' || introDone) && Math.abs(video.currentTime-t) > .021) {
+      if (!showLayers && ready && (key !== 'A' || introDone) && Math.abs(video.currentTime-t) > .021) {
         video.currentTime = Math.round(t*25)/25;
       }
     }
