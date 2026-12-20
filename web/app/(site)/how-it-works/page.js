@@ -16,11 +16,11 @@ export const metadata = {
 const DINER_STEPS = [
   ['01', 'Find a place', 'Browse every restaurant and cafe in Kotli, or search by name, area or dish.'],
   ['02', 'Open the menu', 'Each place shows its current menu as a clear, zoomable image — right on your phone.'],
-  ['03', 'Go or call', 'Decide what you want, then head over or call ahead. No app to install.'],
+  ['03', 'Order on WhatsApp', 'Choose an offer or enter your items and quantities. Review your message in WhatsApp and tap Send.'],
 ];
 
 const OWNER_STEPS = [
-  ['01', 'Get listed', 'Reach the KotliMenu team and your restaurant or cafe is added to the directory.'],
+  ['01', 'Get listed', 'Register your restaurant or cafe with your WhatsApp number. Your first two months are free.'],
   ['02', 'Upload your menu', 'Add a photo of your menu from a simple admin panel — change it whenever you like.'],
   ['03', 'Stay current', 'The moment you update it, the new menu shows here and on your in-store display screens.'],
 ];
@@ -28,8 +28,8 @@ const OWNER_STEPS = [
 const FAQS = [
   ['Is it free for diners?', 'Yes. Browsing restaurants, cafes and their menus on KotliMenu is completely free, with nothing to download.'],
   ['How often are menus updated?', 'Owners update their own menus, so changes appear as soon as they upload them — often the same day prices or dishes change.'],
-  ['I own a restaurant or cafe. How do I join?', 'Get in touch with the KotliMenu team to be listed. You’ll get an admin panel to upload and manage your menu yourself.'],
-  ['Do you take orders or payments?', 'Not today. KotliMenu is a live menu directory — it helps people discover your place and see what you serve.'],
+  ['I own a restaurant or cafe. How do I join?', 'Register for an owner dashboard. After two free months, renew through the KotliMenu team to keep your listing and display online.'],
+  ['How do I confirm an order?', 'Send your order to the restaurant on WhatsApp. Confirm availability, payment and pickup or delivery directly with the restaurant.'],
 ];
 
 function Steps({ steps }) {
@@ -47,11 +47,6 @@ function Steps({ steps }) {
 }
 
 export default function HowItWorksPage() {
-  const whatsapp = process.env.NEXT_PUBLIC_WHATSAPP;
-  const waHref = whatsapp
-    ? `https://wa.me/${whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent('Hello KotliMenu, I’d like to get listed')}`
-    : null;
-
   return (
     <>
       <SiteHeader />
@@ -101,11 +96,7 @@ export default function HowItWorksPage() {
             <p className="site-eyebrow">For owners</p>
             <h2 className="site-h text-3xl sm:text-4xl">Own a restaurant or cafe in Kotli?</h2>
             <p className="site-p max-w-2xl">Get listed and keep your menu current in seconds. Reach everyone browsing Kotli’s food places.</p>
-            {waHref ? (
-              <a className="site-btn site-btn-filled mt-1" href={waHref} target="_blank" rel="noopener noreferrer">Get listed on WhatsApp</a>
-            ) : (
-              <p className="site-p mt-1 text-sm">Contact the KotliMenu team to get your place listed.</p>
-            )}
+            <Link href="/register" className="site-btn site-btn-filled mt-1">Start two free months</Link>
           </div>
         </section>
       </main>

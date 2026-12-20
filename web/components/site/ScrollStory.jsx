@@ -448,6 +448,8 @@ export default function ScrollStory({ whatsapp }) {
           <Link href="/cafes">Cafes</Link>
           <Link href="/how-it-works">How it works</Link>
           <Link href="/explore">Browse menus</Link>
+          <Link href="/register">Register business</Link>
+          <Link href="/login">Owner sign in</Link>
         </div>
       )}
 

@@ -1,3 +1,4 @@
+import { DeleteMenu } from '@/components/Billing';
 import { svc } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import MenuUploader from '@/components/MenuUploader';
@@ -44,6 +45,7 @@ export default async function MenuPanel({ restaurantId }) {
                   <div className="text-xs text-neutral-400">{fmtDate(m.uploadedAt)}</div>
                 </div>
                 {m.isActive ? <span className="badge-green">Live</span> : <RestoreButton restaurantId={restaurantId} menuId={m.id} />}
+                <DeleteMenu rid={restaurantId} mid={m.id}/>
               </li>
             ))}
           </ul>

@@ -14,6 +14,8 @@ export default function SiteFooter() {
           <Link className="site-nav-link" href="/restaurants">Restaurants</Link>
           <Link className="site-nav-link" href="/cafes">Cafes</Link>
           <Link className="site-nav-link" href="/how-it-works">How it works</Link>
+          <Link className="site-nav-link" href="/register">Register business</Link>
+          <Link className="site-nav-link" href="/login">Owner sign in</Link>
         </nav>
       </div>
       <p className="mx-auto mt-8 max-w-6xl text-xs" style={{ color: 'var(--ink-faint)' }}>

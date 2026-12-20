@@ -46,7 +46,7 @@ export default function RestaurantsTable({ restaurants }) {
                 <td className="td"><span className="badge-blue">{CATEGORY_LABELS[r.category] || 'Restaurant'}</span></td>
                 <td className="td">{r.contact || '-'}</td>
                 <td className="td"><span className={r.hasMenu ? 'badge-green' : 'badge-amber'}>{r.hasMenu ? 'Active' : 'No menu'}</span></td>
-                <td className="td"><span className={r.subscriptionActive ? 'badge-green' : 'badge-red'}>{r.subscriptionActive ? 'Active' : 'Inactive'}</span></td>
+                <td className="td"><span className={r.subscriptionActive ? 'badge-green' : 'badge-red'}>{r.expired ? 'Subscription Ended' : r.subscriptionActive ? 'Active' : 'Inactive'}</span></td>
                 <td className="td">
                   <div className="flex gap-3">
                     <Link href={`/admin/restaurants/${r.id}`} aria-label={`Open ${r.name}`} className="text-neutral-300 hover:text-white"><Pencil size={16} /></Link>

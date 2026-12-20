@@ -15,12 +15,30 @@ function verify(token) {
 }
 
 // Every protected route in every service uses this (JWT is issued by auth-service).
-function requireAdmin(req, res, next) {
+function requireSession(req, res, next) {
   const t = tokenFrom(req);
   const payload = t && verify(t);
   if (!payload) return res.status(401).json({ error: 'Unauthorized' });
   req.admin = payload;
   next();
+}
+
+function requireAdmin(req,res,next) {
+  requireSession(req,res,()=>{
+    if (req.admin.restaurantId) return res.status(403).json({error:'Platform admin only.'});
+    next();
+  });
+}
+function requireManager(req,res,next) {
+  requireSession(req,res,()=>{
+    if (req.admin.restaurantId && req.admin.restaurantId !== req.params.id)
+      return res.status(403).json({error:'This restaurant belongs to another account.'});
+    next();
+  });
+}
+function canPreview(req,id) {
+  const payload=verify(tokenFrom(req));
+  return !!payload && (!payload.restaurantId || payload.restaurantId===id);
 }
 
 // Service-to-service calls (never exposed through the gateway).
@@ -33,4 +51,4 @@ function requireInternal(req, res, next) {
 
 const internalHeaders = () => ({ 'x-internal-token': process.env.INTERNAL_TOKEN || 'dev-internal-token' });
 
-module.exports = { COOKIE, secret, requireAdmin, requireInternal, internalHeaders };
+module.exports = { COOKIE, secret, requireAdmin, requireSession, requireManager, canPreview, requireInternal, internalHeaders };

@@ -15,10 +15,11 @@ export default function DisplayClient({ id, initial }) {
   const refresh = useCallback(async () => {
     try {
       const res = await fetch(`/api/display/${id}`, { cache: 'no-store' });
+      if (res.status===404) apply({restaurant:{name:'Display unavailable',subscriptionActive:false},menu:null});
       if (!res.ok) return;
       const d = await res.json();
       const cur = ref.current;
-      const changed = d.restaurant.subscriptionActive !== cur.restaurant.subscriptionActive || d.menu?.id !== cur.menu?.id || d.restaurant.name !== cur.restaurant.name;
+      const changed = JSON.stringify(d.restaurant) !== JSON.stringify(cur.restaurant) || d.menu?.id !== cur.menu?.id || d.restaurant.name !== cur.restaurant.name;
       if (!changed) return;
       if (d.menu) {
         const img = new Image();               // preload so the swap never flashes blank
@@ -47,6 +48,18 @@ export default function DisplayClient({ id, initial }) {
 
   const { restaurant, menu } = data;
 
+  const [ended,setEnded] = useState(false);
+  useEffect(()=>{
+    let timer;
+    function check(){
+      const remaining = restaurant.expiresAt ? Date.parse(restaurant.expiresAt)-Date.now() : Infinity;
+      setEnded(remaining<=0);
+      if(remaining>0 && Number.isFinite(remaining)) timer=setTimeout(check,Math.min(remaining,86400000));
+    }
+    check();
+    return ()=>clearTimeout(timer);
+  },[restaurant.expiresAt]);
+  if(ended || restaurant.expired) return <Message title="Subscription Ended" text={restaurant.name + ' • Contact KotliMenu to renew.'} live={live} />;
   if (!restaurant.subscriptionActive) {
     return <Message title={restaurant.name} text="This display is currently inactive. Please contact KotliMenu to renew the subscription." live={live} />;
   }
@@ -68,6 +81,7 @@ export default function DisplayClient({ id, initial }) {
           <img src={menu.url} alt={`${restaurant.name} menu`} className="display-menu-image" />
         </motion.div>
       </AnimatePresence>
+      {(restaurant.offer || restaurant.contact) && <div className="absolute inset-x-0 bottom-0 bg-black/85 p-3 text-center text-lg text-amber-300">{restaurant.offer} {restaurant.contact && <strong className="ml-3 text-white">WhatsApp {restaurant.contact}</strong>}</div>}
       <span aria-hidden className={`fixed bottom-2 right-2 h-2 w-2 rounded-full ${live ? 'bg-green-500/60' : 'bg-red-500/60'}`} />
     </div>
   );

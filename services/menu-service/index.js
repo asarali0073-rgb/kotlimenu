@@ -3,7 +3,7 @@ const multer = require('multer');
 const store = require('../common/store');
 const { publish, subscribe } = require('../common/events');
 const { createApp, listen } = require('../common/server');
-const { requireAdmin, internalHeaders } = require('../common/auth');
+const { requireAdmin, requireManager, canPreview, internalHeaders } = require('../common/auth');
 const s3 = require('./storage');
 
 const NAME = 'menu-service';
@@ -30,25 +30,32 @@ app.get('/api/menus/summary', requireAdmin, wrap(async (_req, res) => {
 
 // Public, read-only: which restaurants have an active menu and when it was last updated.
 app.get('/api/public/menus/active', wrap(async (_req, res) => {
-  const rows = await store.listActiveMenus();
-  res.set('Cache-Control', 'public, max-age=30');
+  const visible = new Set((await store.listPublicRestaurants()).map(r=>r.id));
+  const rows = (await store.listActiveMenus()).filter(m=>visible.has(m.restaurant_id));
+  res.set('Cache-Control', 'no-store');
   res.json(rows.map((m) => ({ restaurantId: m.restaurant_id, menuId: m.id, uploadedAt: m.uploaded_at })));
 }));
 
 // Menu history
-app.get('/api/restaurants/:id/menu', requireAdmin, wrap(async (req, res) => {
+app.get('/api/restaurants/:id/menu', requireManager, wrap(async (req, res) => {
   res.json((await store.listMenus(req.params.id)).map(mapMenu));
 }));
 
 // Upload / replace menu: image -> local disk, record -> database, event -> displays
-app.post('/api/restaurants/:id/menu', requireAdmin, upload.single('file'), wrap(async (req, res) => {
+app.post('/api/restaurants/:id/menu', requireManager, upload.single('file'), wrap(async (req, res) => {
   const restaurant = await getRestaurant(req.params.id);
   if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+  if(!restaurant.subscriptionActive) return res.status(403).json({error:'Renew or reactivate your subscription first.'});
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'Choose an image to upload.' });
   const ext = TYPES[file.mimetype];
   if (!ext) return res.status(400).json({ error: 'Only JPG, PNG or WEBP images are allowed.' });
 
+  const bytes=file.buffer;
+  const valid = ext==='png' ? bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a'
+    : ext==='jpg' ? bytes.subarray(0,3).toString('hex')==='ffd8ff'
+    : bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP';
+  if(!valid) return res.status(400).json({error:'Invalid image format.'});
   const key = `menus/${restaurant.id}/${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
   try {
     await s3.putObject(key, file.buffer, file.mimetype);
@@ -62,23 +69,34 @@ app.post('/api/restaurants/:id/menu', requireAdmin, upload.single('file'), wrap(
 }));
 
 // Restore an older menu
-app.patch('/api/restaurants/:id/menu/:menuId', requireAdmin, wrap(async (req, res) => {
+app.patch('/api/restaurants/:id/menu/:menuId', requireManager, wrap(async (req, res) => {
   const restaurant = await getRestaurant(req.params.id);
   if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+  if(!restaurant.subscriptionActive) return res.status(403).json({error:'Renew or reactivate your subscription first.'});
   const menuId = Number(req.params.menuId);
   if (!(await store.restoreMenu(restaurant.id, menuId))) return res.status(404).json({ error: 'Menu not found.' });
   await publish({ kind: 'menu.restored', type: 'success', action: 'Menu restored', restaurantId: restaurant.id, restaurantName: restaurant.name, menuId });
   res.json({ ok: true });
 }));
 
+app.delete('/api/restaurants/:id/menu/:menuId',requireManager,wrap(async(req,res)=>{
+  const restaurant=await getRestaurant(req.params.id);
+  if(!restaurant) return res.sendStatus(404);
+  const menu=await store.deleteMenu(restaurant.id,Number(req.params.menuId));
+  if(!menu) return res.status(404).json({error:'Menu not found.'});
+  await s3.deleteObject(menu.s3_key);
+  await publish({kind:'menu.deleted',action:'Menu deleted',restaurantId:restaurant.id,restaurantName:restaurant.name});
+  res.json({ok:true});
+}));
+
 // Public: latest menu for one restaurant (display screen)
 app.get('/api/display/:id', wrap(async (req, res) => {
   const restaurant = await getRestaurant(req.params.id);
   if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
-  const active = await store.activeMenu(restaurant.id);
+  const active = restaurant.subscriptionActive && await store.activeMenu(restaurant.id);
   res.set('Cache-Control', 'no-store');
   res.json({
-    restaurant: { id: restaurant.id, name: restaurant.name, subscriptionActive: restaurant.subscriptionActive },
+    restaurant: { id: restaurant.id, name: restaurant.name, expiresAt: restaurant.expiresAt, expired:restaurant.expired, offer:restaurant.subscriptionActive ? restaurant.offer : '', contact: restaurant.subscriptionActive ? restaurant.contact : '', subscriptionActive: restaurant.subscriptionActive },
     menu: active ? { id: active.id, url: `/api/media/${active.id}`, uploadedAt: active.uploaded_at } : null,
   });
 }));
@@ -87,9 +105,12 @@ app.get('/api/display/:id', wrap(async (req, res) => {
 app.get('/api/media/:menuId', wrap(async (req, res) => {
   const row = await store.getMenu(Number(req.params.menuId) || 0);
   if (!row) return res.status(404).send('Not found');
+  const restaurant = await getRestaurant(row.restaurant_id);
+  if(!restaurant || ((!row.is_active || !restaurant.subscriptionActive) && !canPreview(req,row.restaurant_id)))
+    return res.status(404).send('Not found');
   try {
     const obj = await s3.getObject(row.s3_key);
-    res.set({ 'Content-Type': row.content_type, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.set({ 'Content-Type': row.content_type, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options':'nosniff' });
     obj.Body.pipe(res);
   } catch (e) {
     console.error('Image read failed:', e.message);

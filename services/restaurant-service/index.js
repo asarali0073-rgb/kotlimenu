@@ -1,7 +1,8 @@
+const {active: entitled, expired, mobile}=require('../common/billing');
 const store = require('../common/store');
 const { publish } = require('../common/events');
 const { createApp, listen } = require('../common/server');
-const { requireAdmin, requireInternal } = require('../common/auth');
+const { requireAdmin, requireManager, requireInternal } = require('../common/auth');
 
 const NAME = 'restaurant-service';
 const app = createApp(NAME);
@@ -13,14 +14,15 @@ const category = (v) => (CATEGORIES.includes(v) ? v : 'restaurant');
 // Full shape (admin). Defaults keep restaurants created before these fields existed working.
 const map = (r) => ({
   id: r.id, name: r.name, contact: r.contact,
-  subscriptionActive: r.subscription_active,
+  subscriptionActive: entitled(r), expired: expired(r), expiresAt:r.expires_at || null,
+  trialUntil:r.trial_until || null, offer:r.offer || '',
   category: r.category || 'restaurant',
   area: r.area || '', address: r.address || '', description: r.description || '', hours: r.hours || '',
   listed: r.listed !== false,
   createdAt: r.created_at,
 });
 // Read-only shape for the public site (no subscription/listed flags leaked).
-const publicMap = (r) => ({ id: r.id, name: r.name, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, contact: r.contact });
+const publicMap = (r) => ({ id: r.id, name: r.name, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, contact: r.contact, offer:r.offer });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Parse + validate the public-directory fields from a request body.
@@ -29,6 +31,7 @@ const fields = (body) => ({
   area: clean(body.area, 60),
   address: clean(body.address, 160),
   description: clean(body.description, 300),
+  offer: clean(body.offer, 500),
   hours: clean(body.hours, 120),
   listed: body.listed !== false,
 });
@@ -56,26 +59,47 @@ app.get('/api/public/restaurants', wrap(async (req, res) => {
   let list = (await store.listPublicRestaurants()).map(map);
   if (type && CATEGORIES.includes(String(type))) list = list.filter((r) => r.category === type);
   if (term) list = list.filter((r) => `${r.name} ${r.area} ${r.description}`.toLowerCase().includes(term));
-  res.set('Cache-Control', 'public, max-age=30');
+  res.set('Cache-Control', 'no-store');
   res.json(list.map(publicMap));
 }));
 
 app.get('/api/public/restaurants/:id', wrap(async (req, res) => {
   const row = await store.getPublicRestaurant(req.params.id);
   if (!row) return res.status(404).json({ error: 'Restaurant not found.' });
-  res.set('Cache-Control', 'public, max-age=30');
+  res.set('Cache-Control', 'no-store');
   res.json(publicMap(map(row)));
 }));
 
-app.get('/api/restaurants/:id', requireAdmin, wrap(async (req, res) => {
+app.get('/api/restaurants/:id', requireManager, wrap(async (req, res) => {
   const row = await store.getRestaurant(req.params.id);
   if (!row) return res.status(404).json({ error: 'Restaurant not found.' });
-  res.json(map(row));
+  res.json({...map(row),payments:await store.payments(row.id)});
 }));
 
-app.patch('/api/restaurants/:id', requireAdmin, wrap(async (req, res) => {
+app.post('/api/restaurants/:id/payments',requireAdmin,wrap(async(req,res)=>{
+  const {amount,months,reference}=req.body||{};
+  if(!Number.isSafeInteger(amount)||amount<=0||amount>100000000||![1,3,6,12].includes(months)||
+     typeof reference!=='string'|| !reference.trim() || reference.length>80)
+    return res.status(400).json({error:'Enter a positive PKR amount, valid term and unique receipt reference.'});
+  try {
+    const entry=await store.recordPayment(req.params.id,{amount,months,reference:reference.trim().toUpperCase(),adminId:req.admin.sub});
+    if(!entry) return res.sendStatus(404);
+    const row=await store.getRestaurant(req.params.id);
+    await publish({kind:'subscription.changed',type:'success',action:'Payment recorded • '+months+' months',restaurantId:row.id,restaurantName:row.name});
+    res.status(201).json(entry);
+  } catch(e) {
+    if(e.code==='23505') return res.status(409).json({error:'This payment reference has already been recorded.'});
+    throw e;
+  }
+}));
+
+app.patch('/api/restaurants/:id', requireManager, wrap(async (req, res) => {
   const body = req.body || {};
   if (!body.name || !String(body.name).trim()) return res.status(400).json({ error: 'Restaurant name is required.' });
+  if(req.admin.restaurantId) {
+    body.contact=mobile(body.contact);
+    if(!body.contact) return res.status(400).json({error:'Enter a valid Pakistani WhatsApp mobile number.'});
+  }
   const row = await store.updateRestaurant({
     id: req.params.id, name: clean(body.name, 120), contact: clean(body.contact, 40), ...fields(body),
   });
@@ -88,6 +112,8 @@ app.patch('/api/restaurants/:id', requireAdmin, wrap(async (req, res) => {
 app.patch('/api/restaurants/:id/subscription', requireAdmin, wrap(async (req, res) => {
   const { active } = req.body || {};
   if (typeof active !== 'boolean') return res.status(400).json({ error: '"active" must be true or false.' });
+  const existing=await store.getRestaurant(req.params.id);
+  if(active && existing && expired(existing)) return res.status(409).json({error:'Record a payment to renew.'});
   const row = await store.setSubscription(req.params.id, active);
   if (!row) return res.status(404).json({ error: 'Restaurant not found.' });
   const r = map(row);
@@ -110,4 +136,17 @@ app.get('/internal/restaurants/:id', requireInternal, wrap(async (req, res) => {
   res.json(map(row));
 }));
 
-store.ready().then(() => listen(app, NAME, 4002)).catch((e) => { console.error(e.message); process.exit(1); });
+// A deterministic event ID keeps alerts unique across restarts and replicas.
+async function checkExpiry() {
+  for(const r of await store.listRestaurants()) {
+    if(expired(r)) await store.addActivity({id:'ended:'+r.id+':'+new Date(r.expires_at).toISOString(),
+      type:'warning',action:'Subscription Ended',restaurantId:r.id,restaurantName:r.name});
+  }
+}
+module.exports = { checkExpiry };
+store.ready().then(() => {
+  listen(app, NAME, 4002);
+  const scan=()=>checkExpiry().catch(e=>console.error('Expiry check failed',e.message));
+  scan();
+  setInterval(scan,30000).unref();
+}).catch((e) => { console.error(e.message); process.exit(1); });

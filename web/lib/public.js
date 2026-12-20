@@ -9,7 +9,7 @@ async function getJSON(url) {
   // loads at request time (client auto-load) and via ISR (revalidate) once services are up.
   if (process.env.NEXT_PHASE === 'phase-production-build') return null;
   try {
-    const res = await fetch(url, { next: { revalidate: 30 } });
+    const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) return null;
     return await res.json();
   } catch {

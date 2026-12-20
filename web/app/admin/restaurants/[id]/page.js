@@ -1,3 +1,4 @@
+import Billing from '@/components/Billing';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
@@ -20,8 +21,9 @@ export default async function RestaurantDetails({ params }) {
       <Link href="/admin/restaurants" className="mb-4 inline-flex items-center gap-2 text-sm text-neutral-400 hover:text-white"><ArrowLeft size={16} /> All restaurants</Link>
       <PageHeader title={r.name} subtitle={`ID ${r.id}  •  ${r.contact || 'No contact number'}`}>
         <span className={r.subscriptionActive ? 'badge-green' : 'badge-red'}>{r.subscriptionActive ? 'Active subscription' : 'Inactive subscription'}</span>
-        <SubscriptionToggle id={r.id} active={r.subscriptionActive} />
+        {!r.expired && <SubscriptionToggle id={r.id} active={r.subscriptionActive} />}
       </PageHeader>
+      <Billing restaurant={r} admin/>
       <div className="card mb-6 p-5">
         <h2 className="mb-3 text-lg font-semibold">Display link</h2>
         <CopyLink path={`/display/${r.id}`} />
@@ -29,7 +31,7 @@ export default async function RestaurantDetails({ params }) {
       </div>
       <MenuPanel restaurantId={r.id} />
       <h2 className="mb-3 mt-8 text-lg font-semibold">Edit details</h2>
-      <RestaurantForm mode="edit" restaurant={{ id: r.id, name: r.name, contact: r.contact, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, listed: r.listed, subscriptionActive: r.subscriptionActive }} />
+      <RestaurantForm mode="edit" restaurant={{ id: r.id, name: r.name, contact: r.contact, category: r.category, area: r.area, address: r.address, description: r.description, hours: r.hours, offer:r.offer, listed: r.listed, subscriptionActive: r.subscriptionActive }} />
     </>
   );
 }

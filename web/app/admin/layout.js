@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdminLayout({ children }) {
   const session = await getSession();
   if (!session) redirect('/login');
+  if (session.restaurantId) redirect('/owner');
   return (
     <div className="md:flex">
       <Sidebar />

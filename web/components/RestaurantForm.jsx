@@ -20,6 +20,7 @@ export default function RestaurantForm({ mode = 'create', restaurant }) {
   const [area, setArea] = useState(restaurant?.area || '');
   const [address, setAddress] = useState(restaurant?.address || '');
   const [description, setDescription] = useState(restaurant?.description || '');
+  const [offer,setOffer]=useState(restaurant?.offer || '');
   const [hours, setHours] = useState(restaurant?.hours || '');
   const [listed, setListed] = useState(restaurant?.listed ?? true);
   const [active, setActive] = useState(restaurant?.subscriptionActive ?? true);
@@ -30,7 +31,7 @@ export default function RestaurantForm({ mode = 'create', restaurant }) {
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setError(''); setSaved(false);
-    const payload = { name, contact, category, area, address, description, hours, listed };
+    const payload = { name, contact, category, area, address, description, offer, hours, listed };
     if (mode === 'create') payload.subscriptionActive = active;
     const res = await fetch(mode === 'create' ? '/api/restaurants' : `/api/restaurants/${restaurant.id}`, {
       method: mode === 'create' ? 'POST' : 'PATCH',
@@ -83,6 +84,10 @@ export default function RestaurantForm({ mode = 'create', restaurant }) {
           {mode === 'create' ? 'Generated automatically when you save (REST001, REST002, …)' : restaurant.id}
         </div>
       </div>
+      <label className="block"><span className="label">Current offers · one per line</span>
+        <textarea className="input" rows={4} value={offer} maxLength={500} onChange={e=>setOffer(e.target.value)} placeholder="Family deal · 2 burgers + fries for Rs 950"/>
+        <span className="text-xs text-neutral-400">Shown with your menu. Clear to remove all offers.</span>
+      </label>
       <label className="flex cursor-pointer items-center gap-3">
         <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} className="h-4 w-4 accent-orange-500" />
         <span className="text-sm text-neutral-200">Show on public site</span>

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import ScrollStory from '@/components/site/ScrollStory';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -42,15 +43,19 @@ export default function LandingPage() {
       {/* ---- Owner CTA ---- */}
       <section className="mx-auto max-w-6xl px-4 py-16 sm:py-24">
         <div className="rcard items-start gap-4 p-8 sm:p-12" style={{ background: 'rgba(227,178,60,0.06)', borderColor: 'rgba(227,178,60,0.3)' }}>
-          <p className="site-eyebrow">For owners</p>
+          <p className="site-eyebrow">For owners · First two months free</p>
           <h2 className="site-h text-3xl sm:text-4xl">Own a restaurant or cafe in Kotli?</h2>
           <p className="site-p max-w-2xl">Put your menu online and keep it current in seconds. Reach everyone browsing Kotli’s food places.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link className="site-btn site-btn-filled" href="/register">Register your business</Link>
+            <Link className="site-btn" href="/login">Owner sign in</Link>
+          </div>
           {whatsapp ? (
             <a className="site-btn-filled site-btn mt-1" href={`https://wa.me/${whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent('Hello KotliMenu')}`} target="_blank" rel="noopener noreferrer">
               Get listed on WhatsApp
             </a>
           ) : (
-            <p className="site-p mt-1 text-sm">Contact the KotliMenu team to get your place listed.</p>
+            <p className="site-p mt-1 text-sm">No card required. Add a menu and offers from your own dashboard.</p>
           )}
         </div>
       </section>

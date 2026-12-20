@@ -4,10 +4,11 @@ import { ArrowLeft, MapPin, Clock } from 'lucide-react';
 import SiteHeader from '@/components/site/SiteHeader';
 import SiteFooter from '@/components/site/SiteFooter';
 import RestaurantActions from '@/components/site/RestaurantActions';
+import Order from '@/components/site/Order';
 import MenuViewer from '@/components/site/MenuViewer';
 import { getPublicRestaurant } from '@/lib/public';
 
-export const revalidate = 30;
+export const dynamic = 'force-dynamic';
 
 const CATEGORY_LABELS = { restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Fast food', bakery: 'Bakery', other: 'Other' };
 const SCHEMA_TYPE = { cafe: 'CafeOrCoffeeShop', bakery: 'Bakery' };
@@ -70,10 +71,11 @@ export default async function RestaurantPage({ params }) {
               <p className="site-p">{r.name} hasn’t published a menu yet. Please check back soon.</p>
             </div>
           )}
+          <Order name={r.name} contact={r.contact} offer={r.offer}/>
         </section>
       </main>
       <SiteFooter />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
     </>
   );
 }

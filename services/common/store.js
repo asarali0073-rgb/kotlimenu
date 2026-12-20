@@ -1,5 +1,6 @@
 // Data layer. Uses PostgreSQL when DATABASE_URL is set, otherwise a simple JSON file (data/db.json).
 // Every function is async and returns the same row shapes in both modes.
+const { addMonths, active, payment } = require('./billing');
 const fs = require('fs');
 const path = require('path');
 
@@ -41,6 +42,10 @@ function postgres() {
           await pool.query(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
           await pool.query(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS hours TEXT NOT NULL DEFAULT ''`);
           await pool.query(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS listed BOOLEAN NOT NULL DEFAULT true`);
+          await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS restaurant_id TEXT`);
+          await pool.query(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS offer TEXT NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS trial_until TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`);
+          await pool.query(`CREATE TABLE IF NOT EXISTS payments (restaurant_id TEXT NOT NULL, reference TEXT PRIMARY KEY, details JSONB NOT NULL)`);
           await pool.query('CREATE SEQUENCE IF NOT EXISTS restaurant_seq START 1');
           await pool.query(`CREATE TABLE IF NOT EXISTS menus (id SERIAL PRIMARY KEY, restaurant_id TEXT NOT NULL, s3_key TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL DEFAULT 'image/jpeg', is_active BOOLEAN NOT NULL DEFAULT true, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
           await pool.query('CREATE INDEX IF NOT EXISTS menus_restaurant_idx ON menus (restaurant_id, is_active)');
@@ -65,21 +70,40 @@ function postgres() {
       }
       return false;
     },
+    register: d => tx(async c => {
+      const end = addMonths(new Date().toISOString(), 2);
+      const { rows: [r] } = await c.query(`INSERT INTO restaurants(id,name,category,contact,trial_until,expires_at)
+        VALUES ('REST'||to_char(nextval('restaurant_seq'),'FM999999999999999000'),$1,$2,$3,$4,$4) RETURNING *`,
+        [d.name,d.category,d.contact,end]);
+      const { rows: [account] } = await c.query('INSERT INTO admins(email,name,password_hash,restaurant_id) VALUES ($1,$2,$3,$4) RETURNING *',
+        [d.email,d.name,d.hash,r.id]);
+      return account;
+    }),
+    recordPayment: (id, details) => tx(async c => {
+      const {rows:[r]} = await c.query('SELECT * FROM restaurants WHERE id=$1 FOR UPDATE',[id]);
+      if (!r) return null;
+      const entry = payment(r,details);
+      await c.query('INSERT INTO payments VALUES ($1,$2,$3)',[id,entry.reference,entry]);
+      await c.query('UPDATE restaurants SET expires_at=$2,subscription_active=true WHERE id=$1',[id,entry.endsAt]);
+      return entry;
+    }),
+    payments: async id => (await q("SELECT details FROM payments WHERE restaurant_id=$1 ORDER BY details->>'paidAt' DESC",[id])).map(x=>x.details),
+    deleteMenu: async (id,mid) => (await q('DELETE FROM menus WHERE restaurant_id=$1 AND id=$2 RETURNING *',[id,mid]))[0],
     // restaurants
     listRestaurants: async () => (await q('SELECT * FROM restaurants ORDER BY id')).map(fix),
     createRestaurant: async (d) => fix((await q(
-      `INSERT INTO restaurants (id, name, contact, subscription_active, category, area, address, description, hours, listed)
-       VALUES ('REST' || lpad(nextval('restaurant_seq')::text, 3, '0'), $1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [d.name, d.contact, d.subscriptionActive, d.category, d.area, d.address, d.description, d.hours, d.listed]))[0]),
+      `INSERT INTO restaurants (id, name, contact, subscription_active, category, area, address, description, hours, listed, offer, trial_until, expires_at)
+       VALUES ('REST' || to_char(nextval('restaurant_seq'),'FM999999999999999000'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) RETURNING *`,
+      [d.name, d.contact, d.subscriptionActive, d.category, d.area, d.address, d.description, d.hours, d.listed, d.offer, addMonths(new Date().toISOString(),2)]))[0]),
     getRestaurant: async (id) => fix((await q('SELECT * FROM restaurants WHERE id = $1', [id]))[0]),
     updateRestaurant: async (d) => fix((await q(
-      `UPDATE restaurants SET name = $1, contact = $2, category = $3, area = $4, address = $5, description = $6, hours = $7, listed = $8 WHERE id = $9 RETURNING *`,
-      [d.name, d.contact, d.category, d.area, d.address, d.description, d.hours, d.listed, d.id]))[0]),
+      `UPDATE restaurants SET name = $1, contact = $2, category = $3, area = $4, address = $5, description = $6, hours = $7, listed = $8, offer = $10 WHERE id = $9 RETURNING *`,
+      [d.name, d.contact, d.category, d.area, d.address, d.description, d.hours, d.listed, d.id, d.offer]))[0]),
     setSubscription: async (id, active) => fix((await q('UPDATE restaurants SET subscription_active = $1 WHERE id = $2 RETURNING *', [active, id]))[0]),
     deleteRestaurant: async (id) => fix((await q('DELETE FROM restaurants WHERE id = $1 RETURNING *', [id]))[0]),
     // public directory (subscription active AND listed only)
-    listPublicRestaurants: async () => (await q('SELECT * FROM restaurants WHERE subscription_active AND listed ORDER BY id')).map(fix),
-    getPublicRestaurant: async (id) => fix((await q('SELECT * FROM restaurants WHERE id = $1 AND subscription_active AND listed', [id]))[0]),
+    listPublicRestaurants: async () => (await q('SELECT * FROM restaurants WHERE subscription_active AND listed AND (expires_at IS NULL OR expires_at > now()) ORDER BY id')).map(fix),
+    getPublicRestaurant: async (id) => fix((await q('SELECT * FROM restaurants WHERE id = $1 AND subscription_active AND listed AND (expires_at IS NULL OR expires_at > now())', [id]))[0]),
     // menus
     async menuSummary() {
       const active = await q('SELECT DISTINCT restaurant_id FROM menus WHERE is_active');
@@ -89,13 +113,16 @@ function postgres() {
     listMenus: async (rid) => (await q('SELECT * FROM menus WHERE restaurant_id = $1 ORDER BY uploaded_at DESC, id DESC', [rid])).map(fix),
     listActiveMenus: async () => (await q('SELECT id, restaurant_id, uploaded_at FROM menus WHERE is_active')).map(fix),
     addMenu: (rid, key, name, type) => tx(async (c) => {
+      await c.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE',[rid]);
       await c.query('UPDATE menus SET is_active = false WHERE restaurant_id = $1 AND is_active', [rid]);
       return fix((await c.query('INSERT INTO menus (restaurant_id, s3_key, original_name, content_type, is_active) VALUES ($1,$2,$3,$4,true) RETURNING *', [rid, key, name, type])).rows[0]);
     }),
     restoreMenu: (rid, menuId) => tx(async (c) => {
       const f = await c.query('SELECT id FROM menus WHERE id = $1 AND restaurant_id = $2', [menuId, rid]);
       if (!f.rows[0]) return false;
+      await c.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE',[rid]);
       await c.query('UPDATE menus SET is_active = false WHERE restaurant_id = $1 AND is_active', [rid]);
+      await c.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE',[rid]);
       await c.query('UPDATE menus SET is_active = true, uploaded_at = now() WHERE id = $1', [menuId]);
       return true;
     }),
@@ -112,7 +139,7 @@ function postgres() {
 // ============================== JSON file ==============================
 function jsonFile() {
   const FILE = path.join(DIR, 'db.json');
-  const empty = () => ({ admins: [], restaurants: [], menus: [], activity: [], seq: { admins: 0, restaurants: 0, menus: 0, activity: 0 } });
+  const empty = () => ({ payments: [], admins: [], restaurants: [], menus: [], activity: [], seq: { admins: 0, restaurants: 0, menus: 0, activity: 0 } });
   let db = empty();
   try {
     fs.mkdirSync(DIR, { recursive: true });
@@ -134,22 +161,49 @@ function jsonFile() {
       save(); return true;
     },
     listRestaurants: async () => [...db.restaurants].sort((a, b) => a.id.localeCompare(b.id)),
+    async register(d) {
+      if (db.admins.some(a=>a.email===d.email)) throw Object.assign(new Error('Duplicate email'),{code:'23505'});
+      const end = addMonths(new Date().toISOString(),2);
+      const id = 'REST' + String(next('restaurants')).padStart(3,'0');
+      const account = { id:next('admins'),email:d.email,name:d.name,password_hash:d.hash,restaurant_id:id,created_at:new Date().toISOString() };
+      db.admins.push(account);
+      db.restaurants.push({id,name:d.name,contact:d.contact,category:d.category,listed:true,subscription_active:true,trial_until:end,expires_at:end,created_at:account.created_at});
+      save(); return account;
+    },
+    async recordPayment(id, details) {
+      const r = db.restaurants.find(x=>x.id===id);
+      if (!r) return null;
+      if (db.payments.some(x=>x.reference===details.reference)) throw Object.assign(new Error('Duplicate reference'),{code:'23505'});
+      const entry = payment(r,details);
+      db.payments.push({restaurantId:id,...entry});
+      r.expires_at = entry.endsAt;
+      r.subscription_active = true;
+      save(); return entry;
+    },
+    payments: async id => db.payments.filter(x=>x.restaurantId===id).reverse(),
+    async deleteMenu(id,mid) {
+      const i=db.menus.findIndex(m=>m.restaurant_id===id && m.id===mid);
+      if (i<0) return null;
+      const [row]=db.menus.splice(i,1);
+      save(); return row;
+    },
     async createRestaurant(d) {
-      const r = { id: 'REST' + String(next('restaurants')).padStart(3, '0'), name: d.name, contact: d.contact, subscription_active: d.subscriptionActive, category: d.category, area: d.area, address: d.address, description: d.description, hours: d.hours, listed: d.listed, created_at: new Date().toISOString() };
+      const end=addMonths(new Date().toISOString(),2);
+      const r = { id: 'REST' + String(next('restaurants')).padStart(3, '0'), name: d.name, contact: d.contact, subscription_active: d.subscriptionActive, trial_until:end, expires_at:end, category: d.category, area: d.area, address: d.address, description: d.description, hours: d.hours, offer:d.offer, listed: d.listed, created_at: new Date().toISOString() };
       db.restaurants.push(r); save(); return r;
     },
     getRestaurant: async (id) => db.restaurants.find((x) => x.id === id),
     async updateRestaurant(d) {
       const r = db.restaurants.find((x) => x.id === d.id);
       if (!r) return undefined;
-      Object.assign(r, { name: d.name, contact: d.contact, category: d.category, area: d.area, address: d.address, description: d.description, hours: d.hours, listed: d.listed });
+      Object.assign(r, { name: d.name, contact: d.contact, category: d.category, area: d.area, address: d.address, description: d.description, hours: d.hours, offer:d.offer, listed: d.listed });
       save(); return r;
     },
     async setSubscription(id, active) { const r = db.restaurants.find((x) => x.id === id); if (!r) return undefined; r.subscription_active = active; save(); return r; },
     async deleteRestaurant(id) { const i = db.restaurants.findIndex((x) => x.id === id); if (i < 0) return undefined; const [r] = db.restaurants.splice(i, 1); save(); return r; },
     // public directory (subscription active AND listed only; existing records with no `listed` count as listed)
-    listPublicRestaurants: async () => db.restaurants.filter((r) => r.subscription_active && r.listed !== false).sort((a, b) => a.id.localeCompare(b.id)),
-    getPublicRestaurant: async (id) => db.restaurants.find((r) => r.id === id && r.subscription_active && r.listed !== false),
+    listPublicRestaurants: async () => db.restaurants.filter((r) => active(r) && r.listed !== false).sort((a, b) => a.id.localeCompare(b.id)),
+    getPublicRestaurant: async (id) => db.restaurants.find((r) => r.id === id && active(r) && r.listed !== false),
     async menuSummary() {
       return {
         activeRestaurantIds: [...new Set(db.menus.filter((m) => m.is_active).map((m) => m.restaurant_id))],

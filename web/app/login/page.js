@@ -36,7 +36,7 @@ export default function LoginPage() {
       if (!reduced) controls.start({ x: [0, -7, 7, -5, 5, 0], transition: { duration: 0.38 } });
       return;
     }
-    router.push('/admin');
+    router.push(data.owner ? '/owner' : '/admin');
     router.refresh();
   }
 
@@ -53,7 +53,7 @@ export default function LoginPage() {
         <motion.form animate={controls} onSubmit={submit} className="flex flex-col justify-center gap-4 p-8 md:p-12">
           <div className="md:hidden"><Brand /></div>
           <FadeUp delay={0.05}>
-            <h1 className="text-2xl font-bold">Admin login</h1>
+            <h1 className="text-2xl font-bold">Sign in</h1>
             <p className="mt-1 text-sm text-neutral-400">Sign in to manage your restaurants.</p>
           </FadeUp>
           <FadeUp delay={0.12}><div className="relative">
@@ -69,6 +69,7 @@ export default function LoginPage() {
           </div></FadeUp>
           {error && <FadeUp><p role="alert" className="rounded-lg border border-red-900 bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p></FadeUp>}
           <FadeUp delay={0.26}><button className="btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></FadeUp>
+        <a href="/register" className="text-center text-sm text-amber-400">Register your business · 2 months free</a>
         </motion.form>
       </div>
     </div>

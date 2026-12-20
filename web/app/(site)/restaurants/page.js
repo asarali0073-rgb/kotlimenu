@@ -3,7 +3,7 @@ import SiteFooter from '@/components/site/SiteFooter';
 import Directory from '@/components/site/Directory';
 import { getDirectory } from '@/lib/public';
 
-export const revalidate = 30;
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Restaurants in Kotli · KotliMenu',

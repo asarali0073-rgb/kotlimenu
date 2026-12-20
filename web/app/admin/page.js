@@ -1,6 +1,7 @@
 import { Store, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 import { svc } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
+import {RefreshStatus} from '@/components/Billing';
 import PageHeader from '@/components/PageHeader';
 import { getSession } from '@/lib/auth';
 import CountUp from '@/components/motion/CountUp';
@@ -37,6 +38,8 @@ export default async function Dashboard() {
       <div className="relative pr-16">
         <PageHeader title="Dashboard" subtitle={`Welcome back, ${session?.name || 'Admin'}. Here is your restaurant system today.`} />
         <DashboardOrbLoader />
+        <RefreshStatus/>
+        {list.filter(r=>r.expired).map(r=><a key={r.id} role="alert" href={'/admin/restaurants/'+r.id} className="mb-3 block rounded-xl bg-red-950 p-4 text-red-200">Subscription Ended · {r.name} · Record renewal →</a>)}
       </div>
       {(!rest.ok || !summary.ok || !feed.ok) && (
         <p role="alert" className="mb-4 rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-sm text-amber-300">

@@ -18,7 +18,7 @@ app.get('/api/display/:id/events', (req, res) => {
   req.on('close', () => { clients.get(id)?.delete(res); if (!clients.get(id)?.size) clients.delete(id); });
 });
 
-setInterval(() => { for (const set of clients.values()) for (const res of set) res.write(': ping\n\n'); }, 15000);
+setInterval(() => { for (const set of clients.values()) for (const res of set) res.write(': ping\n\n'); }, 15000).unref();
 
 // Recent activity feed (dashboard)
 app.get('/api/notifications/activity', requireAdmin, async (_req, res, next) => {
