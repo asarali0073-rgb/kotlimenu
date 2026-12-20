@@ -4,13 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
-// ---- Assets (exact URLs from the spec) ----
-const CLIP_A = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261212_185835_f1253cbc-996a-490c-905d-677c6da14425.mp4';
-const CLIP_B = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261212_185836_305ff7ff-0eaa-40a9-8ebd-80013923a8f3.mp4';
-const CLIP_C = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261212_185838_789c527a-dfa7-4c0e-b4c7-0dfcd9f9d5cc.mp4';
-const START_STILL = 'https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261212_185633_233ef90f-8e7e-4053-b048-5912caa9ab42.png&w=1920&q=85';
-const PLATE = 'https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261212_185641_f515eecd-aa12-4321-bd19-745355e006db.png&w=1920&q=85';
-const MP4BOX_URL = 'https://unpkg.com/mp4box@0.5.2/dist/mp4box.all.min.js';
+const START_STILL = '/hero/burger-poster.jpg';
+const PLATE = '/hero/lineup.webp';
 
 // Design-coordinate helpers (1440x810 frame; --u set from JS).
 const U = 'var(--u)';
@@ -19,10 +14,10 @@ const dx = (x) => `calc(50% + ${(x - 720).toFixed(2)} * ${U})`;
 const dy = (y) => `calc(50% + ${(y - 405).toFixed(2)} * ${U})`;
 
 const LABELS = [
-  { word: 'RESTAURANTS', start: 874, y: 239 },
-  { word: 'CAFES', start: 866, y: 335 },
-  { word: 'LIVE MENUS', start: 898, y: 531 },
-  { word: 'UPDATED DAILY', start: 866, y: 623 },
+  { word: 'BRIOCHE', start: 874, y: 239 },
+  { word: 'HOUSE SAUCE', start: 866, y: 335 },
+  { word: 'DOUBLE SMASH', start: 898, y: 531 },
+  { word: 'PICKLES', start: 866, y: 623 },
 ];
 const TAGS = [
   { word: 'CLASSIC', fx: 0.0993, fy: 0.479 },
@@ -44,59 +39,6 @@ const LogoText = () => {
   ));
 };
 
-// The decoding worker, built from a Blob. Demuxes with mp4box, decodes with WebCodecs,
-// posts one JPEG blob per frame back to the page.
-const WORKER_SRC = `
-importScripts(${JSON.stringify(MP4BOX_URL)});
-const FPS = 25;
-let queue = [], busy = false;
-self.onmessage = (e) => { queue.push(e.data); pump(); };
-function pump(){ if (busy || !queue.length) return; busy = true; const job = queue.shift(); decodeClip(job).catch((err)=>{ self.postMessage({ key: job.key, error: String(err && err.message || err) }); }).finally(()=>{ busy=false; pump(); }); }
-
-async function decodeClip({ key, url }){
-  const file = MP4Box.createFile();
-  let track = null, description = null;
-  const samples = [];
-  await new Promise((resolve, reject) => {
-    file.onError = reject;
-    file.onReady = (info) => {
-      track = info.videoTracks[0];
-      const trak = file.getTrackById(track.id);
-      for (const entry of trak.mdia.minf.stbl.stsd.entries){
-        const box = entry.avcC || entry.hvcC || entry.vpcC || entry.av1C;
-        if (box){ const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); box.write(ds); description = new Uint8Array(ds.buffer, 8); break; }
-      }
-      file.setExtractionOptions(track.id, null, { nbSamples: 100000 });
-      file.onSamples = (id, user, s) => { for (const x of s) samples.push(x); };
-      file.start();
-    };
-    fetch(url, { mode: 'cors' }).then(r => r.arrayBuffer()).then(buf => { buf.fileStart = 0; file.appendBuffer(buf); file.flush(); resolve(); }).catch(reject);
-  });
-  if (!track) throw new Error('no video track');
-
-  const canvas = new OffscreenCanvas(1600, 900);
-  const ctx = canvas.getContext('2d');
-  let count = 0;
-  const decoder = new VideoDecoder({
-    output: (frame) => {
-      const i = Math.round(frame.timestamp / 1e6 * FPS);
-      ctx.clearRect(0, 0, 1600, 900);
-      ctx.drawImage(frame, 0, 0, 1600, 900);
-      frame.close();
-      canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 }).then((blob) => { self.postMessage({ key, i, blob }); });
-      count++;
-    },
-    error: (err) => { self.postMessage({ key, error: String(err.message || err) }); },
-  });
-  decoder.configure({ codec: track.codec, codedWidth: track.video.width, codedHeight: track.video.height, description });
-  for (const s of samples){
-    decoder.decode(new EncodedVideoChunk({ type: s.is_sync ? 'key' : 'delta', timestamp: s.cts * 1e6 / track.timescale, duration: s.duration * 1e6 / track.timescale, data: s.data }));
-  }
-  await decoder.flush();
-  self.postMessage({ key, done: true, total: samples.length });
-}
-`;
-
 // ---- math ----
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -106,16 +48,9 @@ const smoothstep = (t) => t * t * (3 - 2 * t);
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-function supported() {
-  if (typeof window === 'undefined') return false;
-  const okCodecs = 'VideoDecoder' in window && 'EncodedVideoChunk' in window && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
-  const saveData = navigator.connection && navigator.connection.saveData;
-  return okCodecs && !saveData;
-}
-
 export default function ScrollStory({ whatsapp }) {
   const rootRef = useRef(null);
-  const [useFilm, setUseFilm] = useState(true);
+
   const [reduced, setReduced] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const router = useRouter();
@@ -123,7 +58,7 @@ export default function ScrollStory({ whatsapp }) {
   useEffect(() => {
     const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     setReduced(rm);
-    if (!supported()) { setUseFilm(false); return; }
+
 
     const root = rootRef.current;
     if (!root) return;
@@ -141,14 +76,33 @@ export default function ScrollStory({ whatsapp }) {
     // ---- decode state ----
     const clips = { A: { frames: [], done: false }, B: { frames: [], done: false }, C: { frames: [], done: false } };
     const bmp = new Map(); // "clip:i" -> ImageBitmap (LRU, 60)
-    let worker = null, blobUrl = null;
+    const abort = new AbortController();
+    let dirty = true, lastImage = null;
+    // Each local pack contains 25 fps JPEGs prefixed by a 4-byte big-endian size.
+    // Decode only the small window around the playhead, even on plain HTTP.
+    async function loadClip(key) {
+      const res = await fetch('/hero/' + key + '.bin', { signal: abort.signal });
+      if (!res.ok) throw new Error('Missing hero clip ' + key);
+      const data = await res.arrayBuffer();
+      if (destroyed) return;
+      const view = new DataView(data);
+      const frames = clips[key].frames;
+      for (let pos = 0; pos < data.byteLength;) {
+        const size = view.getUint32(pos);
+        pos += 4;
+        frames.push(new Blob([new Uint8Array(data, pos, size)], { type: 'image/jpeg' }));
+        pos += size;
+      }
+      dirty = true;
+      if (key === 'A' && !introDone) introStart = performance.now();
+    }
     const still = new Image(); still.crossOrigin = 'anonymous'; let stillReady = false;
 
     function cacheBitmap(key, i, b) {
       const k = key + ':' + i;
       if (bmp.has(k)) { bmp.delete(k); bmp.set(k, b); return; }
       bmp.set(k, b);
-      if (bmp.size > 60) { const first = bmp.keys().next().value; const old = bmp.get(first); bmp.delete(first); old && old.close && old.close(); }
+      if (bmp.size > (mobile ? 22 : 48)) { const first = bmp.keys().next().value; const old = bmp.get(first); bmp.delete(first); if (old !== lastImage) old.close(); }
     }
     function ensure(key, i) {
       if (i < 0) return;
@@ -157,7 +111,7 @@ export default function ScrollStory({ whatsapp }) {
       const k = key + ':' + i;
       if (bmp.has(k) || blob.__pending) return;
       blob.__pending = true;
-      createImageBitmap(blob).then((b) => { if (!destroyed) cacheBitmap(key, i, b); blob.__pending = false; }).catch(() => { blob.__pending = false; });
+      createImageBitmap(blob).then((b) => { if (!destroyed) { cacheBitmap(key, i, b); dirty = true; } else b.close(); blob.__pending = false; }).catch(() => { blob.__pending = false; });
     }
     function nearestReady(key, i) {
       for (let j = i; j >= 0; j--) { const b = bmp.get(key + ':' + j); if (b) return b; }
@@ -170,7 +124,7 @@ export default function ScrollStory({ whatsapp }) {
 
     // ---- sizing ----
     function resize() {
-      W = window.innerWidth; H = window.innerHeight; mobile = W <= 820;
+      dirty = true; W = stageEl.clientWidth; H = stageEl.clientHeight; mobile = W <= 820;
       u = mobile ? 1 : Math.min(W / 1440, H / 810);
       root.style.setProperty('--u', u + 'px');
       storyEl.style.height = (mobile ? 6.2 : 7) * H + 'px';
@@ -187,10 +141,18 @@ export default function ScrollStory({ whatsapp }) {
     function layout() {
       q('.lab').forEach((el, i) => {
         const l = LABELS[i];
-        if (mobile) { el.style.left = (W - 148) + 'px'; el.style.top = (H * 0.28 + i * 44) + 'px'; }
-        else { el.style.left = (W / 2 + (l.start - 720) * u) + 'px'; el.style.top = (H / 2 + (l.y - 405) * u) + 'px'; }
+        const line = el.querySelector('.line');
+        if (mobile) {
+          const f = framePlacement(.45);
+          const left = f.x + [.612,.595,.617,.598][i] * f.fw + 7;
+          el.style.left = left + 'px';
+          el.style.top = f.y + [.232,.357,.598,.710][i] * f.fh + 'px';
+          line.style.width = Math.max(6, .655 * W - left) + 'px';
+        }
+        else { line.style.width = (960-l.start)*u + "px"; el.style.left = (W / 2 + (l.start - 720) * u) + 'px'; el.style.top = (H / 2 + (l.y - 405) * u) + 'px'; }
       });
       const pr = plateRect();
+      Object.assign(plate.style, { left: pr.x+'px', top: pr.y+'px', width: pr.w+'px', height: pr.h+'px' });
       q('.tag').forEach((el, i) => {
         const t = TAGS[i];
         el.style.left = (pr.x + t.fx * pr.w) + 'px';
@@ -213,7 +175,7 @@ export default function ScrollStory({ whatsapp }) {
       return { key: 'C', t: 3.3 };
     }
 
-    let introStart = 0, introDone = false;
+    let introStart = 0, introDone = rm;
     function introT() {
       if (introDone || !introStart) return introDone ? 4.24 : 0;
       const t = (performance.now() - introStart) / 1000;
@@ -223,9 +185,9 @@ export default function ScrollStory({ whatsapp }) {
     function framePlacement(s) {
       if (mobile) {
         const k = easeInOutCubic(seg(s, 0.02, 0.14));
-        const fw = 2.2 * W;
+        const fw = Math.min(2.2 * W, Math.max(230, (H - 330) * 2.1));
         const cx = lerp(0.5 * W, 0.385 * W, k);
-        const cy = lerp(0.5 * H, 0.53 * H, k);
+        const cy = lerp(0.54 * H, 0.56 * H, k);
         const x = cx - 0.485 * fw;
         const y = cy - fw * (9 / 16) / 2;
         return { x, y, fw, fh: fw * 9 / 16 };
@@ -271,10 +233,15 @@ export default function ScrollStory({ whatsapp }) {
       ctx.fillRect(0, 0, W, H);
 
       // plate opacity
+      stageEl.style.backgroundImage = 'none';
       plate.style.opacity = String(smoothstep(seg(s, 0.765, 0.845)));
 
       const { key, t } = clipAt(s);
-      const fi = Math.round(t * 25);
+      const frame = Math.min(105, t * 25);
+      const fi = Math.floor(frame);
+      const previous = key === 'B' ? 'A' : 'B';
+      const dissolve = key !== 'A' && t < .5;
+      if (dissolve) ensure(previous,105);
       dir = fi >= lastFrameIndex ? 1 : -1; lastFrameIndex = fi;
       prefetch(key, fi, dir);
 
@@ -299,7 +266,8 @@ export default function ScrollStory({ whatsapp }) {
         masking = true;
       }
 
-      const img = (key === 'A' && !clips.A.frames.length && stillReady) ? still : nearestReady(key, fi);
+      const img = bmp.get(key + ':' + fi) || nearestReady(key, fi) || lastImage || (stillReady ? still : null);
+      if (img) lastImage = img;
       if (img) {
         if (masking) {
           ctx.save();
@@ -309,14 +277,20 @@ export default function ScrollStory({ whatsapp }) {
           const rr = lerp(3, 1, mask);
           const rgx = 0.2 * fw * rr, rgy = 0.36 * fh * rr;
           ctx.globalCompositeOperation = 'destination-in';
-          const g = ctx.createRadialGradient(mcx, mcy, 0, mcx, mcy, Math.max(rgx, rgy));
-          g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.8, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.translate(mcx, mcy);
+          ctx.scale(rgx, rgy);
+          const g = ctx.createRadialGradient(0,0,0,0,0,1);
+          g.addColorStop(0.8, '#000'); g.addColorStop(1, 'transparent');
           ctx.fillStyle = g;
-          ctx.save(); ctx.translate(mcx, mcy); ctx.scale(1, rgy / rgx); ctx.beginPath(); ctx.arc(0, 0, rgx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          ctx.fillRect(-mcx/rgx,-mcy/rgy,W/rgx,H/rgy);
           ctx.restore();
         } else {
           drawFrameImg(img, x, y, fw, fh);
-          // seam dissolve at clip starts handled implicitly by nearestReady fallback
+          const next = bmp.get(key + ':' + (fi+1));
+          const seam = dissolve && bmp.get(previous + ':105');
+          if (next) { ctx.globalAlpha = frame-fi; drawFrameImg(next,x,y,fw,fh); }
+          if (seam) { ctx.globalAlpha = 1-smoothstep(t/.5); drawFrameImg(seam,x,y,fw,fh); }
+          ctx.globalAlpha = 1;
           feather(x, y, fw, fh);
         }
       }
@@ -326,7 +300,7 @@ export default function ScrollStory({ whatsapp }) {
 
     function plateRect() {
       // plate fills the 1440x810 design frame centered (desktop); on mobile 1.04W wide.
-      if (mobile) { const w = 1.04 * W; const x = (W - w) / 2; const h = w * (810 / 1440); const y = H * 0.5 - h * 0.4; return { x, y, w, h }; }
+      if (mobile) { const w = 1.04 * W; const x = (W - w) / 2; const h = w * (810 / 1440); const y = ($('s3t').offsetTop + $('s3t').offsetHeight + 24 + H - 70 - h)/2; return { x, y, w, h }; }
       const w = 1440 * u, h = 810 * u; const x = W / 2 - 720 * u, y = H / 2 - 405 * u; return { x, y, w, h };
     }
 
@@ -380,15 +354,20 @@ export default function ScrollStory({ whatsapp }) {
     function loop(now) {
       if (destroyed) return;
       if (lenis) lenis.raf(now);
-      scrollY = window.scrollY || window.pageYOffset || 0;
+      const oldY = scrollY;
+      scrollY = window.scrollY || 0;
       if (!introDone && scrollY / divisor() > 0) introDone = true;
-      draw();
+      if (dirty || oldY !== scrollY || (introStart && !introDone)) {
+        dirty = false;
+        draw();
+        if (introT() >= 4.24) introDone = true;
+      }
       raf = requestAnimationFrame(loop);
     }
 
     // ---- reveal section 1 ----
     function reveal() {
-      if (reduced) { q('.reveal').forEach((el) => { el.style.opacity = '1'; el.style.transform = 'none'; }); return; }
+      if (rm) { q('.reveal').forEach((el) => { el.style.opacity = '1'; el.style.transform = 'none'; }); return; }
       q('.reveal').forEach((el, i) => {
         try {
           el.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 1000, delay: 150 + 80 * i, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'forwards' });
@@ -398,50 +377,31 @@ export default function ScrollStory({ whatsapp }) {
     }
 
     // ---- boot ----
-    let decodeTimeout = 0, failed = false;
-    function fail() { if (failed) return; failed = true; cleanup(); setUseFilm(false); }
-
-    function startWorker() {
-      try {
-        blobUrl = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
-        worker = new Worker(blobUrl);
-      } catch { fail(); return; }
-      worker.onmessage = (e) => {
-        const d = e.data;
-        if (d.error) { if (d.key === 'A') fail(); return; }
-        if (d.done) {
-          clips[d.key].done = true;
-          if (d.key === 'A' && !introStart) { clearTimeout(decodeTimeout); introStart = performance.now(); }
-          return;
-        }
-        clips[d.key].frames[d.i] = d.blob;
-        if (d.key === 'A' && !introStart && clips.A.frames.length > 3) { /* have some */ }
-      };
-      worker.onerror = () => { if (!clips.A.done) fail(); };
-      worker.postMessage({ key: 'A', url: CLIP_A });
-      worker.postMessage({ key: 'B', url: CLIP_B });
-      worker.postMessage({ key: 'C', url: CLIP_C });
-      decodeTimeout = setTimeout(() => { if (!clips.A.frames.length) fail(); }, 15000);
-    }
-
     resize();
+    plate.onload = () => { dirty = true; };
     plate.src = PLATE;
-    still.onload = () => { stillReady = true; };
+    still.onload = () => { stillReady = true; dirty = true; };
     still.onerror = () => {};
     still.src = START_STILL;
 
     const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
-    fontsReady.then(() => { if (!destroyed) reveal(); });
+    fontsReady.then(() => { if (!destroyed) { resize(); reveal(); } });
 
     // Lenis smooth scroll (npm, lenis@1.1.13: call lenis.raf(now) ourselves)
-    if (!reduced) {
+    if (!rm) {
       import('lenis').then(({ default: Lenis }) => {
         if (destroyed) return;
         try { lenis = new Lenis({ duration: 1.35, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true }); } catch { lenis = null; }
       }).catch(() => {});
     }
 
-    startWorker();
+    async function boot() {
+      for (const key of ['A','B','C']) {
+        try { await loadClip(key); }
+        catch { if (destroyed) return; }
+      }
+    }
+    boot();
     raf = requestAnimationFrame(loop);
     window.addEventListener('resize', resize);
 
@@ -449,16 +409,15 @@ export default function ScrollStory({ whatsapp }) {
       destroyed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
-      try { worker && worker.terminate(); } catch {}
-      try { blobUrl && URL.revokeObjectURL(blobUrl); } catch {}
+      abort.abort();
       try { lenis && lenis.destroy && lenis.destroy(); } catch {}
       for (const b of bmp.values()) { try { b.close && b.close(); } catch {} }
       bmp.clear();
-      clearTimeout(decodeTimeout);
+
     }
     return cleanup;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduced]);
+
+  }, []);
 
   // The "Browse menus" / search controls take visitors to the dedicated directory page.
   const toExplore = () => (e) => {
@@ -466,20 +425,6 @@ export default function ScrollStory({ whatsapp }) {
     router.push('/explore');
   };
   const waHref = whatsapp ? `https://wa.me/${whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent('Hello KotliMenu')}` : null;
-
-  // ---- Static fallback (no WebCodecs / Worker / OffscreenCanvas, saveData, or decode failure) ----
-  if (!useFilm) {
-    return (
-      <div className="story" ref={rootRef}>
-        <div className="story-fallback" style={{ backgroundImage: `url(${START_STILL})` }}>
-          <p className="site-eyebrow">Kotli, online</p>
-          <h1 className="site-h mt-3 text-5xl sm:text-6xl" style={{ maxWidth: '12ch' }}>Every table in Kotli, one tap away.</h1>
-          <p className="site-p mt-4 max-w-md">Restaurants and cafes across Kotli publish their menus here, updated by the owners the moment anything changes.</p>
-          <button className="site-btn mt-6 self-start" onClick={toExplore(false)}>Browse menus →</button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="story" ref={rootRef}>
@@ -520,10 +465,10 @@ export default function ScrollStory({ whatsapp }) {
 
           {/* Section 1 copy */}
           <div className="ui" id="u1">
-            <div className="ui-block" id="s1a" style={{ left: dx(74), top: dy(218), width: px(500) }}>
+            <div className="ui-block" id="s1a" style={{ left: dx(74), top: dy(218), width: px(510) }}>
               <div id="s1a-inner">
-                <p className="eb reveal">SECTION 1 — KOTLI, ONLINE</p>
-                <h1 className="h reveal" style={{ fontSize: px(52.5), lineHeight: 1.067, marginTop: px(26) }}>Every table<br />in Kotli,<br />one tap away.</h1>
+                <p className="eb reveal">SECTION 1 — THE BURGER</p>
+                <h1 className="h reveal" style={{ fontSize: px(52.5), lineHeight: 1.067, marginTop: px(26) }}>Burgers,<br />stacked one<br />layer at a time.</h1>
                 <button className="btn reveal" style={{ marginTop: px(22) }} onClick={toExplore(false)}>BROWSE MENUS
                   <svg viewBox="0 0 20 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M0 6h20M15 1l5 5-5 5" /></svg>
                 </button>
@@ -531,18 +476,19 @@ export default function ScrollStory({ whatsapp }) {
             </div>
             <div className="ui-block" id="s1b" style={{ left: dx(988), top: dy(255), width: px(400) }}>
               <div id="s1b-inner">
-                <h2 className="h reveal" style={{ fontSize: px(52.5), lineHeight: 1.067, letterSpacing: '0.088em' }}>Fresh menus,<br />always live.</h2>
-                <p className="p reveal" style={{ marginTop: px(20), width: px(380) }}>Restaurants and cafes across Kotli<br />publish their menus here,<br />updated by the owners<br />the moment anything changes.</p>
+                <h2 className="h reveal" style={{ fontSize: px(52.5), lineHeight: 1.067, letterSpacing: '0.088em' }}>Smashed<br />to order.</h2>
+                <p className="p reveal" style={{ marginTop: px(20), width: px(380) }}>Fresh beef, real ingredients, <br />thoughtfully layered and <br />smash-seared for maximum <br />flavour in every bite.</p>
+                <Link className="btn mobile-browse" href="/explore">Browse menus →</Link>
               </div>
             </div>
           </div>
 
           {/* Section 2 copy + labels + arrows */}
           <div className="ui" id="u2">
-            <div className="ui-block" id="s2t" style={{ left: '50%', top: dy(58), transform: 'translateX(-50%)', textAlign: 'center' }}>
+            <div className="ui-block" id="s2t" style={{ left: '50%', top: dy(81), transform: 'translateX(-50%)', textAlign: 'center' }}>
               <div id="s2t-inner">
-                <p className="eb">SECTION 2 — HOW IT WORKS</p>
-                <h2 className="h" style={{ fontSize: px(55), letterSpacing: '0.04em', marginTop: px(29) }}>Every menu, one place.</h2>
+                <p className="eb">SECTION 2 — THE BUILD</p>
+                <h2 className="h" style={{ fontSize: px(55), letterSpacing: '0.04em', marginTop: px(29) }}>Flavour in every layer.</h2>
               </div>
             </div>
             {LABELS.map((l, i) => (
@@ -563,9 +509,9 @@ export default function ScrollStory({ whatsapp }) {
           <div className="ui" id="u3">
             <div className="ui-block" id="s3t" style={{ left: dx(76), top: dy(84), width: px(600) }}>
               <div id="s3t-inner">
-                <h2 className="h" style={{ fontSize: px(55), letterSpacing: '0.045em' }}>A taste for<br />every craving.</h2>
-                <p className="site-italic" style={{ fontFamily: 'var(--font-castoro), serif', fontStyle: 'italic', fontSize: px(31), lineHeight: 1.2, marginTop: px(-4), color: 'var(--ink)' }}>Kotli’s menu.</p>
-                <button className="btn btn-filled" style={{ height: px(55), padding: `0 ${px(34)}`, marginTop: px(24) }} onClick={toExplore(false)}>EXPLORE KOTLI
+                <h2 className="h" style={{ fontSize: px(55), letterSpacing: '0.045em' }}>A burger for<br />every craving.</h2>
+                <p className="site-italic" style={{ fontFamily: 'var(--font-castoro), serif', fontStyle: 'italic', fontSize: px(31), lineHeight: 1.2, marginTop: px(-4), color: 'var(--ink)' }}>The house menu.</p>
+                <button className="btn btn-filled" style={{ height: px(55), padding: `0 ${px(34)}`, marginTop: px(24) }} onClick={toExplore(false)}>SEE THE MENU
                   <svg viewBox="0 0 20 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M0 6h20M15 1l5 5-5 5" /></svg>
                 </button>
               </div>
@@ -580,7 +526,7 @@ export default function ScrollStory({ whatsapp }) {
             ))}
           </div>
 
-          <div id="dash"><i className="on" /><i /></div>
+          <div id="dash"><i className="on" /><i /><i /></div>
         </div>
       </section>
     </div>
